@@ -135,10 +135,12 @@ cannot carry it). One rule, no per-path branch.
 ## R7. V2 → V1 switch (FR-011)
 
 **Decision**: the interactive-message collector remembers the layout of its last render; a render
-that goes from V2 to V1 throws `ViewLayoutSwitchError` before calling Discord. The paginator and
-persistent paginator inherit it (they render through the collector or through `renderView` with
-the previous layout passed in). Other send paths do not track layouts: Discord's rejection
-propagates as an error and is logged by the existing error handling.
+that goes from V2 to V1 throws `ViewLayoutSwitchError` before calling Discord. The paginator
+inherits this behavior through the collector. The persistent paginator acknowledges clicks in
+both layouts with `deferUpdate` before fetching, then passes the current layout to `renderView`
+immediately before editing. A refused switch or an invalid page leaves the message unchanged
+(FR-009 and FR-011). Other send paths do not track layouts: Discord's rejection propagates as an
+error and is logged by the existing error handling.
 
 ## R8. Send paths (FR-008, FR-013 to FR-016)
 

@@ -225,12 +225,16 @@ renders the same Discord component.
 - **FR-009**: Rendering MUST check Discord's limits for the layout (V2: total component count,
   total text length, items per gallery, text lines per section, buttons per row, one select per
   row; V1: the existing embed limits and rows per message) through named constants, and MUST refuse a view
-  that exceeds one before any call to Discord, with an error naming the limit.
+  that exceeds one before any call to Discord, with an error naming the limit. A persistent
+  paginator MAY acknowledge a click with `deferUpdate` before validation, and MUST refuse the
+  invalid page before sending a message edit.
 - **FR-010**: Rendering MUST refuse a file component whose attachment is not part of the message.
 - **FR-011**: Where the kernel owns the message across updates (paginator, persistent paginator,
   interactive message), an update from a V2 view to a V1 view MUST be refused with an error before
-  any call to Discord; V1 to V2 MUST be allowed. Elsewhere the kernel does not track a message's
-  layout: Discord's rejection is surfaced as an error and logged, never swallowed.
+  any call to Discord. A persistent paginator MAY acknowledge a click with `deferUpdate` before
+  validation, and MUST refuse the switch before sending a message edit. V1 to V2 MUST be allowed.
+  Elsewhere the kernel does not track a message's layout: Discord's rejection is surfaced as an
+  error and logged, never swallowed.
 - **FR-012**: Ephemeral replies MUST keep working in both layouts.
 - **FR-013**: The interactive-message payload type MUST be replaced by the view; the paginator and
   persistent paginator page types MUST return views.

@@ -7,8 +7,8 @@ either layout: a paginator's pages, an interactive message's renders and a
 persistent paginator's pages can be Components V2 as well as V1. The ended
 render disables every button and select in both layouts, and an update going
 from a Components V2 message back to V1 throws `ViewLayoutSwitchError` before
-anything is sent (V1 → V2 is allowed). `createCard` is removed: a card is now a
-`container` node. `IsComponentsV2` is set by `renderView` alone.
+the message is edited (V1 → V2 is allowed). `createCard` is removed: a card is
+now a `container` node. `IsComponentsV2` is set by `renderView` alone.
 
 ## Breaking change: migration
 
@@ -53,7 +53,5 @@ or a settings screen) states no files, so the message keeps its attachments;
 a view over a Discord limit now throws `ViewLimitError` from every render,
 the first one included.
 
-Persistent paginator clicks on Components V2 messages fetch and validate
-the page before acknowledgment. A slow fetch can exceed Discord's
-three-second deadline, including when a stale page number requires a second
-fetch. V1 messages still acknowledge before fetching.
+Persistent paginator clicks in both layouts acknowledge immediately before
+fetching. A page that fails validation leaves the message unchanged.

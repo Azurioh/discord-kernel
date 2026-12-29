@@ -15,7 +15,12 @@ import {
 	type PersistentPage,
 } from "@/discord/components/persistent-paginator";
 import type { RenderedMessage } from "@/discord/view/render-view";
-import { MissingAttachmentError, ViewLayoutSwitchError } from "@/discord/view/view-errors";
+import {
+	MissingAttachmentError,
+	ViewLayoutSwitchError,
+	ViewLimitError,
+} from "@/discord/view/view-errors";
+import { MAX_V2_TEXT_CHARACTERS } from "@/discord/view/view-limits";
 import type { Logger } from "@/logger";
 import { createDeferred } from "../../support/deferred";
 import { createFakeLogger } from "../../support/fake-logger";
@@ -226,6 +231,7 @@ describe("createPersistentPaginator click handling", () => {
 		await paginator.handler.handle(interaction, createRuntime());
 
 		expect(order).toEqual(["deferUpdate", "fetchPage", "editReply"]);
+		expect(deferUpdate).toHaveBeenCalledOnce();
 	});
 
 	it("falls back to the first page on a stale customId instead of throwing", async () => {
@@ -296,7 +302,7 @@ describe("createPersistentPaginator degenerate totals", () => {
 });
 
 describe("createPersistentPaginator with Components V2 pages", () => {
-	function createV2Fetcher(): (page: number) => Promise<PersistentPage> {
+	function createV2Fetcher() {
 		return vi.fn(async (page: number) => ({
 			view: { components: [{ type: "text" as const, content: `Page ${page}` }] },
 			pageCount: PAGE_COUNT,
@@ -428,7 +434,7 @@ describe("createPersistentPaginator with Components V2 pages", () => {
 		},
 	);
 
-	it("refuses a V1 page over an existing V2 message without acknowledging the click", async () => {
+	it("acknowledges but refuses to edit an existing V2 message with a V1 page", async () => {
 		const paginator = createPersistentPaginator({
 			customId: CUSTOM_ID,
 			fetchPage: createFetcher(),
@@ -441,7 +447,7 @@ describe("createPersistentPaginator with Components V2 pages", () => {
 		await expect(paginator.handler.handle(interaction, createRuntime())).rejects.toThrow(
 			ViewLayoutSwitchError,
 		);
-		expect(deferUpdate).not.toHaveBeenCalled();
+		expect(deferUpdate).toHaveBeenCalledOnce();
 		expect(editReply).not.toHaveBeenCalled();
 	});
 
@@ -470,7 +476,7 @@ describe("createPersistentPaginator with Components V2 pages", () => {
 		expect(message).not.toHaveProperty("attachments");
 	});
 
-	it("reads and validates the V2 page before acknowledging the click", async () => {
+	it("acknowledges a V2 click before reading the page source", async () => {
 		const fetchPage = createV2Fetcher();
 		const paginator = createPersistentPaginator({ customId: CUSTOM_ID, fetchPage });
 		const { interaction, deferUpdate, editReply } = createButtonClick(
@@ -480,11 +486,12 @@ describe("createPersistentPaginator with Components V2 pages", () => {
 
 		await paginator.handler.handle(interaction, createRuntime());
 
-		expect(fetchPage).toHaveBeenCalledBefore(deferUpdate);
-		expect(deferUpdate).toHaveBeenCalledBefore(editReply);
+		expect(deferUpdate).toHaveBeenCalledOnce();
+		expect(deferUpdate).toHaveBeenCalledBefore(fetchPage);
+		expect(fetchPage).toHaveBeenCalledBefore(editReply);
 	});
 
-	it("rejects a missing V2 attachment before acknowledging the click", async () => {
+	it("acknowledges but refuses to edit with a missing V2 attachment", async () => {
 		const paginator = createPersistentPaginator({
 			customId: CUSTOM_ID,
 			fetchPage: async () => ({
@@ -500,7 +507,27 @@ describe("createPersistentPaginator with Components V2 pages", () => {
 		await expect(paginator.handler.handle(interaction, createRuntime())).rejects.toThrow(
 			MissingAttachmentError,
 		);
-		expect(deferUpdate).not.toHaveBeenCalled();
+		expect(deferUpdate).toHaveBeenCalledOnce();
+		expect(editReply).not.toHaveBeenCalled();
+	});
+
+	it("acknowledges but refuses to edit with a page over the V2 text limit", async () => {
+		const paginator = createPersistentPaginator({
+			customId: CUSTOM_ID,
+			fetchPage: async () => ({
+				view: { components: [{ type: "text", content: "x".repeat(MAX_V2_TEXT_CHARACTERS + 1) }] },
+				pageCount: 1,
+			}),
+		});
+		const { interaction, deferUpdate, editReply } = createButtonClick(
+			encodePaginatorPage(CUSTOM_ID, 1),
+			new MessageFlagsBitField(MessageFlags.IsComponentsV2),
+		);
+
+		await expect(paginator.handler.handle(interaction, createRuntime())).rejects.toThrow(
+			ViewLimitError,
+		);
+		expect(deferUpdate).toHaveBeenCalledOnce();
 		expect(editReply).not.toHaveBeenCalled();
 	});
 

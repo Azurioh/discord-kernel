@@ -63,10 +63,9 @@ export interface PersistentPage {
  * persistent paginator cannot keep the dataset in memory: after a restart the
  * only surviving state is the customId, so every click re-reads the source.
  *
- * A click on a Components V2 message fetches and validates the page before
- * acknowledgment so that a V1 result can be rejected without sending anything.
- * The fetch, including any refetch after clamping, and rendering must fit
- * Discord's three-second acknowledgment window. V1 messages defer before fetching.
+ * Clicks in either layout defer immediately before fetching. The page is
+ * validated against the message's current layout and attachments before any
+ * edit. If validation fails, the message stays unchanged.
  */
 export type PersistentPageFetcher = (page: number) => Promise<PersistentPage>;
 
@@ -207,9 +206,7 @@ export function createPersistentPaginator(
 		pending.set(id, active);
 
 		try {
-			if (incomingLayout === "v1") {
-				await interaction.deferUpdate();
-			}
+			await interaction.deferUpdate();
 			const { view, state } = await loadPage(decoded ?? FIRST_PAGE);
 			await edits.run(id, async () => {
 				const rendered = renderView(view, {
@@ -217,9 +214,6 @@ export function createPersistentPaginator(
 					previous: active.layout,
 					attachments: active.attachments,
 				});
-				if (incomingLayout === "v2") {
-					await interaction.deferUpdate();
-				}
 				const edited = await interaction.editReply(rendered);
 				active.attachments = [...edited.attachments.values()];
 				if (viewLayout(view) === "v2") {
