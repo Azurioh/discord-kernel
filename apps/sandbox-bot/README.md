@@ -189,6 +189,8 @@ Three modules: `basics`, `demo` and `admin`.
 | `demo` | `/config set key value` | `set`: `key` autocompletes from the declaration; `value` is JSON when it parses, text otherwise; issues are shown translated |
 | `demo` | `/config reset key` | `reset` of one key, or `all` |
 | `demo` | `/demo-log` | `requireConfigured`: posts a test message in the demo's log channel, blocked until that required setting is set |
+| `demo` | `/view-demo message [ephemeral]` | A Components V2 message with media and a file, public by default, with a button that acknowledges the click privately |
+| `demo` | `/view-demo pages` | A public Components V2 paginator whose navigation is limited to the member who ran the command (12 items, 4 per page) |
 | `admin` | `/server` | The same settings screen over the kernel's own declaration: which modules are enabled on the server, and the bot's language there |
 
 Modules are gated per server. Disable a module in `/server` and, on that

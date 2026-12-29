@@ -4,6 +4,7 @@ import { createTranslator } from "@azurioh/discord-kernel/i18n/translator";
 import { createInMemoryLogger } from "@azurioh/discord-kernel/in-memory-logger";
 import { ComponentType, MessageFlags } from "discord.js";
 import { expect, it } from "vitest";
+import { VIEW_DEMO_BUTTON_ID } from "@/modules/demo/commands/view-demo/message/message.constant";
 import { createMessageView } from "@/modules/demo/commands/view-demo/message/message.view";
 import { DEMO_CATALOG } from "@/modules/demo/i18n/demo.catalog";
 
@@ -26,7 +27,11 @@ it("renders the V2 message in order and uploads the file referenced by its last 
 			components: [
 				{
 					type: ComponentType.Section,
-					accessory: { type: ComponentType.Button, label: "Test the button" },
+					accessory: {
+						type: ComponentType.Button,
+						custom_id: VIEW_DEMO_BUTTON_ID,
+						label: "Test the button",
+					},
 				},
 				{ type: ComponentType.Separator },
 			],
