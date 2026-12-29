@@ -8,10 +8,11 @@ import {
 	kernelSettings,
 	type SettingsStore,
 } from "@azurioh/discord-kernel/settings";
-import { ChannelType, Events, type Guild } from "discord.js";
+import { ChannelType, Events, type Guild, MessageFlags } from "discord.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSandbox } from "@/bootstrap/create-sandbox";
 import type { SandboxConfig } from "@/config";
+import { VIEW_DEMO_BUTTON_ID } from "@/modules/demo/commands/view-demo/message/message.constant";
 import { demoSettings } from "@/modules/demo/settings/demo.settings";
 import { createPinoLogger } from "@/shared/logging/pino-logger";
 import { createSqliteSettingsStore } from "@/shared/settings/sqlite/sqlite-settings-store";
@@ -48,6 +49,7 @@ function slash(params: {
 	name: string;
 	/** The subcommand the member picked, for a command that has them. */
 	subcommand?: string;
+	ephemeral?: boolean;
 	guildId: string | null;
 	locale?: string;
 	guildLocale?: string | null;
@@ -92,6 +94,7 @@ function slash(params: {
 		options: {
 			getSubcommand: () => params.subcommand ?? null,
 			getSubcommandGroup: () => null,
+			getBoolean: () => params.ephemeral ?? null,
 			get: () => null,
 			data: [],
 		},
@@ -99,6 +102,8 @@ function slash(params: {
 		isContextMenuCommand: () => false,
 		isAutocomplete: () => false,
 		isMessageComponent: () => false,
+		isButton: () => false,
+		isAnySelectMenu: () => false,
 		isModalSubmit: () => false,
 		reply: vi.fn(async (payload) => {
 			interaction.replied = true;
@@ -200,6 +205,45 @@ describe("sandbox, end to end", () => {
 		const { sent } = await run({ name: "ping", guildId: GUILD });
 
 		expect(sent.map(({ description }) => description).join()).toMatch(/Pong/);
+	});
+
+	it.each([
+		{ ephemeral: undefined, flags: [MessageFlags.IsComponentsV2] },
+		{ ephemeral: false, flags: [MessageFlags.IsComponentsV2] },
+		{ ephemeral: true, flags: [MessageFlags.IsComponentsV2, MessageFlags.Ephemeral] },
+	])(
+		"uses flags $flags for /view-demo message with ephemeral=$ephemeral",
+		async ({ ephemeral, flags }) => {
+			const { interaction } = await run({
+				name: "view-demo",
+				subcommand: "message",
+				guildId: GUILD,
+				ephemeral,
+			});
+
+			expect(interaction.reply).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ flags }));
+			expect(interaction.deferReply).not.toHaveBeenCalled();
+		},
+	);
+
+	it("answers the persistent view demo button privately in the guild's language", async () => {
+		await storeKernel(GUILD, { locale: "fr" });
+		const button = {
+			...slash({ name: "view-demo", guildId: GUILD, locale: "de" }).interaction,
+			customId: VIEW_DEMO_BUTTON_ID,
+			isChatInputCommand: () => false,
+			isMessageComponent: () => true,
+			isButton: () => true,
+		};
+
+		await dispatch({ bot: sandbox, event: Events.InteractionCreate, value: button });
+
+		expect(button.reply).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				content: "Le bouton de la démo fonctionne.",
+				flags: [MessageFlags.Ephemeral],
+			}),
+		);
 	});
 
 	it("S15: answers 'disabled' for a disabled module, on that guild only", async () => {

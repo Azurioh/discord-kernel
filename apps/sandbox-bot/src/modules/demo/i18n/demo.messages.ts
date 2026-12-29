@@ -27,6 +27,25 @@ export const DEMO_MESSAGES = {
 	demoLogUnavailable: "demo.demo-log.unavailable",
 } as const;
 
+/** The descriptions and visible text for the V2 view demos. */
+export const VIEW_DEMO_MESSAGES = {
+	description: "demo.view.description",
+	messageDescription: "demo.view.message.description",
+	ephemeralDescription: "demo.view.message.ephemeral-description",
+	messageHeading: "demo.view.message.heading",
+	buttonSection: "demo.view.message.button-section",
+	buttonLabel: "demo.view.message.button-label",
+	buttonReply: "demo.view.message.button-reply",
+	thumbnailSection: "demo.view.message.thumbnail-section",
+	thumbnailDescription: "demo.view.message.thumbnail-description",
+	firstGalleryDescription: "demo.view.message.first-gallery-description",
+	secondGalleryDescription: "demo.view.message.second-gallery-description",
+	fileContents: "demo.view.message.file-contents",
+	pagesDescription: "demo.view.pages.description",
+	pagesHeading: "demo.view.pages.heading",
+	pageItem: "demo.view.pages.item",
+} as const;
+
 /** The labels, hints and choice names `demoSettings` declares. */
 export const DEMO_SETTINGS_MESSAGES = {
 	title: "demo.settings.title",

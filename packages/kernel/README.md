@@ -25,6 +25,7 @@ library in one tree would break every `instanceof` the gateway relies on.
 | `discord/interaction/` | `createButton`, `createModal`, `promptModal`, the four typed select menus (`createStringSelect`, `createChannelSelect`, `createRoleSelect`, `createUserSelect`), the `InteractionRouter`/`InteractionDispatcher` seam |
 | `discord/components/` | `ComponentRouter` for persistent `customId` routing, and collector-backed screens: `paginator`, `interactive-message`, `settings-editor` |
 | `discord/events/` | `createEvent` and the `EventRouter` — the one place `client.on` is called |
+| `discord/view/` | `View` for Components V1 or V2 messages, `renderView`, typed validation errors and view limits |
 | `discord/ui/` | Embeds with Discord's size limits handled, a configurable palette, a colour-input parser |
 | `i18n/` | Catalogs (`{ en, fr? }`, `en` mandatory), a registry that fails the boot on a duplicate key, per-interaction locale resolution |
 | `authz/` | An `Authorizer` port with `viewer`/`editor` grants, a `requireLevel` guard, an in-memory authorizer and its contract suite (`authz/testing`) |
@@ -179,6 +180,40 @@ using `CORE_MESSAGES.botRestarting` (`core.lifecycle.restarting`); autocomplete
 receives an empty list. Unavailable-module replies use
 `CORE_MESSAGES.moduleUnavailable` (`core.lifecycle.module-unavailable`). Both keys
 are supplied in English and French by `CORE_CATALOG`.
+
+### Replying with a view
+
+`ctx.reply(view)` accepts a `View` from
+`@azurioh/discord-kernel/discord/view/view`. A V1 view uses `content`, `embeds`
+or action `rows`. A V2 view uses `components` for the whole layout. For example,
+inside a command handler:
+
+```ts
+await ctx.reply({
+  components: [
+    { type: "text", content: "## Service status" },
+    {
+      type: "container",
+      children: [{ type: "text", content: "All services are available." }],
+    },
+  ],
+});
+```
+
+A view can carry files. Give each upload a `name` and `bytes` in `files`, then
+reference it by name in a V2 `file` node or with an `attachment://` URL in an
+embed, thumbnail or gallery. For custom delivery, `renderView` from
+`@azurioh/discord-kernel/discord/view/render-view` validates the view and sets
+the Components V2 flag for V2 messages.
+
+When migrating from 2.x:
+
+| 2.x | 3.0 |
+| --- | --- |
+| `ctx.reply(embed)` | `ctx.reply({ embeds: [embed] })` |
+| `sendEmbed` from `discord/command/send-embed` | `sendView(interaction, view, { ephemeral }, logger)` from `discord/command/send-view` |
+| `createCard` from `discord/ui/card` | A V2 view with a `container` node whose `children` describe the card |
+| `Presenter` methods returning an embed | Return a `View`, such as `{ embeds: [embed] }` |
 
 ### Prompting a modal
 

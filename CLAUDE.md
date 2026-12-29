@@ -66,6 +66,9 @@ Already defined once, reuse them:
 | The message of an unknown error | `errorMessage` (`@/errors/error-message`) |
 | Discord's 25-choice cap | `MAX_AUTOCOMPLETE_CHOICES` (`@/discord/command/autocomplete-limits`), `MAX_SELECT_OPTIONS` |
 | Colour names and aliases | `@/color`, `@/discord/ui/color-aliases` |
+| Describing a Components V1 or V2 message | `View` (`@/discord/view/view`) |
+| Compiling a view to Discord message options | `renderView` (`@/discord/view/render-view`), the only place that sets the V2 flag |
+| Limits for a Discord message view | `@/discord/view/view-limits` |
 | Sending a reply whatever the interaction state | `sendView` (`@/discord/command/send-view`) |
 | A translator bound to one locale | `TranslateKey` (`@/i18n/translator`) |
 | The language every catalog provides | `SOURCE_LOCALE` (`@/i18n/locale`) |
