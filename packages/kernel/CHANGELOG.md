@@ -1,5 +1,103 @@
 # @azurioh/discord-kernel
 
+## 3.0.0
+
+### Major Changes
+
+- 7c7ef93: Interactive messages, paginators and the settings editor render a `View`, in
+  either layout: a paginator's pages, an interactive message's renders and a
+  persistent paginator's pages can be Components V2 as well as V1. On idle, the
+  collector disables every button and select in both layouts. The renderer
+  raises `ViewLayoutSwitchError` before an edit from V2 back to V1 (V1 → V2 is
+  allowed). `createCard` is removed: a card is
+  now a `container` node. `IsComponentsV2` is set by `renderView` alone.
+
+  ## Breaking change: migration
+
+  | Symbol | Old import | New import |
+  |---|---|---|
+  | `createCard`, `Card`, `CardDef`, `CardBlock`, `CardImage` | `@azurioh/discord-kernel/discord/ui/card` (subpath removed) | `ContainerNode` replaces the card and its definition, `ContainerChild` replaces `CardBlock`, and `MediaItem` replaces `CardImage`, all at `@azurioh/discord-kernel/discord/view/view`. Render the enclosing view with `renderView` instead of calling `Card.apply`; see the table below |
+  | `MAX_CARD_COMPONENTS`, `MAX_CARD_TEXT_CHARACTERS` | `@azurioh/discord-kernel/discord/ui/card` | `MAX_V2_COMPONENTS`, `MAX_V2_TEXT_CHARACTERS` at `@azurioh/discord-kernel/discord/view/view-limits` |
+  | `CardEntryAccessory<S>` | `@azurioh/discord-kernel/discord/ui/card` | `SectionNode<S>["accessory"]` at `@azurioh/discord-kernel/discord/view/view`; use a `text` node for entries without an accessory |
+  | `CardSelectMenu` | `@azurioh/discord-kernel/discord/ui/card` | `AnySelectMenu` at `@azurioh/discord-kernel/discord/interaction/select-menu` |
+  | `InteractiveMessagePayload` | `@azurioh/discord-kernel/discord/components/interactive-message/interactive-message-payload` (subpath removed), `…/interactive-message`, `…/interactive-message/index` | `View` at `@azurioh/discord-kernel/discord/view/view`, also re-exported by both interactive-message entry points. For V1, drop `layout` and replace builder `components` with `rows` of `buttons` or `select` nodes. For V2, put the `container` and any former `controls` as sibling nodes in `components` |
+  | `DisabledInteractiveMessageComponents` | `@azurioh/discord-kernel/discord/components/interactive-message/interactive-message-collector`, `…/interactive-message`, `…/interactive-message/index` | remove the type and the `disabledControls` callback. The collector disables controls on idle. For a custom ended render, pass `disabled: true` to `renderView` |
+  | `toMessageEditOptions(payload, attachments, state)` | `@azurioh/discord-kernel/discord/components/interactive-message/message-edit-options` (subpath removed), `…/interactive-message`, `…/interactive-message/index` | `renderView(view, { attachments, previous })` at `@azurioh/discord-kernel/discord/view/render-view`. Include `state` for a stateful view. Use `messageViewLayout(message.flags)` from the same subpath to supply `previous` |
+  | `PaginatorPayload` | `@azurioh/discord-kernel/discord/components/paginator/paginator-view` | `View<PageState>` at `@azurioh/discord-kernel/discord/view/view`, also re-exported by `…/paginator` |
+  | `InteractiveView<S>` (`render → InteractiveMessagePayload<S>`, `disabledControls(state)`) | `@azurioh/discord-kernel/discord/components/interactive-message/interactive-message-collector` | same import; `render(state)` returns a `View<S>`; drop `disabledControls` |
+  | `InteractiveMessageCollectorDeps<S>` | `@azurioh/discord-kernel/discord/components/interactive-message/interactive-message-collector` | same import; supply the required `layout` (`"v1"` or `"v2"`) of the message already sent. Use `viewLayout(view)` at `@azurioh/discord-kernel/discord/view/view-layout` if you have the original view |
+  | `PaginatorRender<T>` (returned an `EmbedBuilder`) | `@azurioh/discord-kernel/discord/components/paginator/paginator-view` | same import; returns a `View<PageState>`: rewrite `embed` as `{ embeds: [embed] }`. The paginator appends its navigation row (V1: after `rows`; V2: a `buttons` node after `components`) |
+  | `PersistentPage` (`{ embed; pageCount }`) | `@azurioh/discord-kernel/discord/components/persistent-paginator` | same import; `{ view; pageCount }`: rewrite `embed` as `view: { embeds: [embed] }` |
+  | `PersistentPaginator.render(page)` (resolved to `PaginatorPayload`) | `@azurioh/discord-kernel/discord/components/persistent-paginator` | same import; resolves to the rendered message (`RenderedMessage`), ready for `reply` or `editReply` |
+  | `SettingsEditorCardChrome.preview` / `extraBlocks` (returned `CardBlock`s) | `@azurioh/discord-kernel/discord/components/settings-editor/settings-editor.view` | same import; return container children (`ContainerChild`), per the table below |
+  | `SettingsEditorEmbedsChrome.extraRows` (returned `ActionRowBuilder`s) | `@azurioh/discord-kernel/discord/components/settings-editor/settings-editor.view` | same import; returns `buttons` / `select` row nodes (`ViewRow`) |
+  | `SettingsEditorRow` (an `ActionRowBuilder`) | `@azurioh/discord-kernel/discord/components/settings-editor/settings-editor.view` | same import; `SettingsEditorRow<S, A>` is a row node typed to the editor state |
+  | `createCardEditorView` | `@azurioh/discord-kernel/discord/components/settings-editor/settings-editor-card.view` | same import; update the card chrome callbacks as above. The returned `InteractiveView` renders a `View` with a `container` node |
+
+  ### Card block → container child
+
+  | 2.x card block | 3.0 container child |
+  |---|---|
+  | `{ kind: "text", content }` | `{ type: "text", content }` |
+  | `{ kind: "entry", title, lines, action }` | `{ type: "section", texts: [entryText], accessory: { button: action } }` |
+  | `{ kind: "entry", title, lines, thumbnail }` | `{ type: "section", texts: [entryText], accessory: { thumbnail: { url: thumbnail } } }` |
+  | `{ kind: "entry", title, lines }` (no accessory) | `{ type: "text", content: entryText }` |
+  | `{ kind: "controls", buttons }` | `{ type: "buttons", buttons }` |
+  | `{ kind: "select", menu }` | `{ type: "select", menu }` |
+  | `{ kind: "separator", spacing, divider }` | `{ type: "separator", spacing, divider }` |
+  | `{ kind: "gallery", images }` | `{ type: "gallery", items: images }` |
+  | `createCard({ accent, blocks })` sent with `layout: "card"` | `{ components: [{ type: "container", accent, children }] }` |
+
+  Build `entryText` with `` [`**${title}**`, ...(lines ?? [])].join("\n") ``.
+
+  The idle edit preserves attachments on an interactive message, paginator or
+  settings screen. `renderView` throws `ViewLimitError` when the initial view
+  or a later view exceeds a Discord limit. The collector logs failed updates
+  and idle edits.
+
+  Persistent paginator clicks in both layouts acknowledge immediately before
+  fetching. A page that fails validation leaves the message unchanged.
+- 0b73e12: Every reply path now sends a `View`, in either layout: a bot answers in V1 or
+  Components V2 with the same call, and a V2 `Presenter` turns every kernel reply
+  (failures, guard denials, disabled or unavailable modules, the "restarting"
+  answer) into Components V2. The default presenter's embeds are unchanged.
+
+  ## Breaking change: migration
+
+  | Symbol | Old import | New import |
+  |---|---|---|
+  | `sendEmbed(interaction, embed, ephemeral, logger)` | `@azurioh/discord-kernel/discord/command/send-embed` (subpath removed) | `sendView(interaction, { embeds: [embed] }, { ephemeral }, logger)` at `@azurioh/discord-kernel/discord/command/send-view` |
+  | `moduleDisabledEmbed` (returned an `EmbedBuilder`) | not public | `moduleDisabledView` at `@azurioh/discord-kernel/discord/settings/module-disabled-view`, returns a `View` |
+  | `moduleUnavailableEmbed` (returned an `EmbedBuilder`) | `@azurioh/discord-kernel/discord/settings/module-unavailable-embed` (subpath removed) | `moduleUnavailableView` at `@azurioh/discord-kernel/discord/settings/module-unavailable-view`, returns a `View` |
+  | `Presenter` methods (returned an `EmbedBuilder`) | `@azurioh/discord-kernel/discord/presenter` | same import; each method returns a `View`: wrap a returned embed as `{ embeds: [embed] }` |
+  | `createDefaultPresenter` | `@azurioh/discord-kernel/discord/default-presenter` | same import; its presenter methods return `{ embeds: [embed] }`, with the same embeds as 2.x |
+  | `Context.reply(embed)` | `@azurioh/discord-kernel/discord/command/context` | same import; `reply(view)`: rewrite `ctx.reply(embed)` as `ctx.reply({ embeds: [embed] })` |
+
+  Also note: guard denials, the unknown-subcommand answer and component denials
+  now go through `sendView` like every other kernel reply, so a failed delivery is
+  logged instead of rejecting, and a view over a Discord limit throws
+  `ViewLimitError` before anything is sent.
+
+### Minor Changes
+
+- 96d5fb9: Add `View`, one data type for a message in either layout: a V1 view (`content`,
+  `embeds`, `rows`) or a Components V2 view (`components`: `text`, `container`,
+  `section`, `separator`, `gallery`, `file`, `buttons`, `select` nodes), at
+  `discord/view/view`. `renderView` at `discord/view/render-view` validates a view,
+  compiles it to discord.js builders and sets its flags (`IsComponentsV2`,
+  `Ephemeral`), returning `RenderedMessage` (any send kind) or `RenderedReply`
+  (when `ephemeral` may be set: reply and follow-up only).
+
+  Limits live at `discord/view/view-limits` (`MAX_V2_COMPONENTS`,
+  `MAX_V2_TEXT_CHARACTERS`, `MAX_SECTION_TEXTS`, `MAX_GALLERY_ITEMS`,
+  `MAX_MEDIA_DESCRIPTION`, `MAX_ROW_BUTTONS`, `MAX_MESSAGE_ROWS`,
+  `MAX_MESSAGE_EMBEDS`) and the errors `renderView` throws before any builder runs
+  at `discord/view/view-errors` (`ViewLimitError`, `MissingAttachmentError`,
+  `EmptyViewError`, `ViewLayoutSwitchError`).
+
+  `AnySelectMenu` is added to `discord/interaction/select-menu` for use in
+  `select` nodes.
+
 ## 2.0.0
 
 ### Major Changes
