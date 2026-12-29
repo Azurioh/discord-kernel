@@ -180,9 +180,7 @@ describe("createPersistentPaginator click handling", () => {
 		expect(buttonIds(messageComponents(payload))).toEqual(["reminders:page:1", "reminders:page:3"]);
 	});
 
-	// The 3s interaction window is shorter than an arbitrary `fetchPage`, so the
-	// acknowledgement has to land before the source is read, never after.
-	it("acknowledges the click before reading the page source", async () => {
+	it("acknowledges a V1 click before reading the page source", async () => {
 		const order: string[] = [];
 		const fetchPage = vi.fn(async (page: number) => {
 			order.push("fetchPage");
@@ -204,8 +202,7 @@ describe("createPersistentPaginator click handling", () => {
 
 		await paginator.handler.handle(interaction, createRuntime());
 
-		expect(order[0]).toBe("deferUpdate");
-		expect(order.at(-1)).toBe("editReply");
+		expect(order).toEqual(["deferUpdate", "fetchPage", "editReply"]);
 	});
 
 	it("falls back to the first page on a stale customId instead of throwing", async () => {
@@ -316,12 +313,12 @@ describe("createPersistentPaginator with Components V2 pages", () => {
 		);
 	});
 
-	it("refuses a V1 page over an existing V2 message", async () => {
+	it("refuses a V1 page over an existing V2 message without acknowledging the click", async () => {
 		const paginator = createPersistentPaginator({
 			customId: CUSTOM_ID,
 			fetchPage: createFetcher(),
 		});
-		const { interaction, editReply } = createButtonClick(
+		const { interaction, deferUpdate, editReply } = createButtonClick(
 			encodePaginatorPage(CUSTOM_ID, 2),
 			new MessageFlagsBitField(MessageFlags.IsComponentsV2),
 		);
@@ -329,7 +326,22 @@ describe("createPersistentPaginator with Components V2 pages", () => {
 		await expect(paginator.handler.handle(interaction, createRuntime())).rejects.toThrow(
 			ViewLayoutSwitchError,
 		);
+		expect(deferUpdate).not.toHaveBeenCalled();
 		expect(editReply).not.toHaveBeenCalled();
+	});
+
+	it("reads and validates the V2 page before acknowledging the click", async () => {
+		const fetchPage = createV2Fetcher();
+		const paginator = createPersistentPaginator({ customId: CUSTOM_ID, fetchPage });
+		const { interaction, deferUpdate, editReply } = createButtonClick(
+			encodePaginatorPage(CUSTOM_ID, 2),
+			new MessageFlagsBitField(MessageFlags.IsComponentsV2),
+		);
+
+		await paginator.handler.handle(interaction, createRuntime());
+
+		expect(fetchPage).toHaveBeenCalledBefore(deferUpdate);
+		expect(deferUpdate).toHaveBeenCalledBefore(editReply);
 	});
 
 	// After a restart the only state left is the customId: the edit a click

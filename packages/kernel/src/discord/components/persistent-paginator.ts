@@ -52,6 +52,11 @@ export interface PersistentPage {
  * Produces the page at `page` (1-based). Asynchronous and injected because a
  * persistent paginator cannot keep the dataset in memory: after a restart the
  * only surviving state is the customId, so every click re-reads the source.
+ *
+ * A click on a Components V2 message fetches and validates the page before
+ * acknowledgment so that a V1 result can be rejected without sending anything.
+ * The fetch, including any refetch after clamping, and rendering must fit
+ * Discord's three-second acknowledgment window. V1 messages defer before fetching.
  */
 export type PersistentPageFetcher = (page: number) => Promise<PersistentPage>;
 
@@ -176,19 +181,20 @@ export function createPersistentPaginator(
 				"Unreadable paginator page, falling back to the first page",
 			);
 		}
-		// Acknowledge before fetching: a persistent paginator reads its source on
-		// every click by design, and Discord invalidates an interaction left
-		// unanswered for 3s — the click would be lost with the user still looking
-		// at the stale page. `deferUpdate` buys the full edit window instead.
-		await interaction.deferUpdate();
+		const previous = messageViewLayout(interaction.message.flags);
+		if (previous === "v1") {
+			await interaction.deferUpdate();
+		}
 		const { view, state } = await loadPage(decoded ?? FIRST_PAGE);
-		await interaction.editReply(
-			renderView(view, {
-				state,
-				previous: messageViewLayout(interaction.message.flags),
-				attachments: [...interaction.message.attachments.values()],
-			}),
-		);
+		const rendered = renderView(view, {
+			state,
+			previous,
+			attachments: [...interaction.message.attachments.values()],
+		});
+		if (previous === "v2") {
+			await interaction.deferUpdate();
+		}
+		await interaction.editReply(rendered);
 	}
 
 	return {

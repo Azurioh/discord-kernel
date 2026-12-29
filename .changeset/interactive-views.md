@@ -52,3 +52,8 @@ Also note: the ended render of an interactive message (and so of a paginator
 or a settings screen) states no files, so the message keeps its attachments;
 a view over a Discord limit now throws `ViewLimitError` from every render,
 the first one included.
+
+Persistent paginator clicks on Components V2 messages fetch and validate
+the page before acknowledgment. A slow fetch can exceed Discord's
+three-second deadline, including when a stale page number requires a second
+fetch. V1 messages still acknowledge before fetching.
