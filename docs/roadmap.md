@@ -22,9 +22,9 @@ from this file; update it when a decision changes.
   implementation built from the bot's configuration; a bot or a module can supply its own. The
   kernel never reads such a value from a global or hard-wires a settings lookup into a reply
   path. First instance: the reply language (`LocaleResolver`, default
-  `createGuildLocaleResolver`). Next candidate: embed colours, to be done with the `View` and
-  `createBot` specs (a colour resolver the presenter reads); `brandColor` is **not** added to
-  the kernel's settings declaration.
+  `createGuildLocaleResolver`). A colour resolver that the presenter reads remains a follow-up
+  to the `View` and `createBot` specs; `brandColor` is **not** added to the kernel's settings
+  declaration.
 
 ## Target architecture
 
@@ -76,23 +76,21 @@ yet), **Idea** (to brainstorm).
 - Convert the repo to a pnpm workspace (`packages/kernel`, then sibling packages), with
   changesets. Pure restructuring; no spec needed.
 
-### 1. Rendering: `View` V1/V2 — Specified (`specs/003-view-rendering`)
+### 1. Rendering: `View` V1/V2 — Specified and delivered (`specs/003-view-rendering`)
 
-- Today: V1 covered (`buildEmbed`, action rows, buttons, the four selects). V2 partial:
-  `createCard` (single container: Container, Section, TextDisplay, Separator, MediaGallery,
-  Thumbnail) and V2 modals (Label, FileUpload, checkbox, role/user/channel selects).
-  `IsComponentsV2` is set only in `interactive-message`.
-- Decisions:
-  - One `View` type: either V1 `{ embeds, rows }` or V2 `{ components }`. Every send path
-    (reply, edit, followUp, paginator, `Presenter`) takes a `View` and sets the flag itself.
-    Mixing V1 and V2 fails at compile time (Discord rejects `content`/`embeds` with the V2 flag).
-  - Full V2 DSL: several containers, top-level text displays, `File` component.
-  - Later, the settings-editor can be re-rendered on `View` (spec 001 uses an adapter onto the
-    current settings-editor).
+Delivered in four PRs after the spec: `View` rendering (#50), views on every reply path (#51),
+interactive messages, paginators and the settings editor (#52), and the sandbox `/view-demo`
+(#53). Checked by hand on Discord on 2026-12-29. Discord accepted a container with 15 direct
+children. The renderer applies the message-wide 40-component limit, including nested components,
+with no separate per-container cap. This delivery ships in the upcoming 3.0.0 release.
+
+- One `View` type accepts either V1 `content`, `embeds` and `rows`, or V2 `components`.
+  Mixing layouts fails at compile time. `renderView` alone sets `IsComponentsV2`.
 - Resolved (spec 003): V2 components are plain data tagged by `type` (`text`, `container`,
   `section`, `separator`, `gallery`, `file`, `buttons`, `select`); V1 rows reuse the `buttons` and
   `select` nodes. `createCard` is removed in 3.0.0, each card block mapping to a container child
-  (migration table in the changeset). The `Presenter` returns a `View`. Delivery: four stacked PRs.
+  (migration table in the changeset). The `Presenter` returns a `View`.
+- Known limitation: overlapping clicks on an interactive message can overwrite each other.
 
 ### 2. Bootstrap and lifecycle — Specified and delivered (`specs/002-bot-bootstrap`)
 
@@ -201,7 +199,7 @@ hand against Discord.
 ## Suggested order
 
 1. Monorepo conversion; spec 001 implementation (MVP T001–T029 first).
-2. Spec 1 (`View`) and spec 2 (bootstrap) — independent, can run in parallel.
+2. Spec 1 (`View`) and spec 2 (bootstrap) — delivered.
 3. BSK migration onto the package.
 4. Spec 4 (permissions), spec 5 (bus).
 5. Spec 6 (`-http`), then spec 7 (dashboard).
