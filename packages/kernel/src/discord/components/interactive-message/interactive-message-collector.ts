@@ -1,13 +1,14 @@
 import type {
 	AnySelectMenuInteraction,
 	Attachment,
-	ButtonInteraction,
 	ChatInputCommandInteraction,
 	CollectedMessageInteraction,
 } from "discord.js";
 import {
 	COMMIT_INTERACTIVE_MESSAGE,
 	type InteractiveMessageCommit,
+	type InteractiveMessageUpdate,
+	RELEASE_INTERACTIVE_MESSAGE,
 } from "@/discord/components/interactive-message/commit-interactive-message";
 import type { StateStore } from "@/discord/components/interactive-message/state-store";
 import type { Button, ComponentContext } from "@/discord/interaction/button";
@@ -107,29 +108,31 @@ export interface InteractiveMessageHandle {
 	stop(): void;
 }
 
+interface HandlerTurn<S> extends InteractiveMessageCommit<S> {
+	update(next: S): Promise<void>;
+}
+
+function settled(result: Promise<void>): Promise<void> {
+	return result.then(
+		() => undefined,
+		() => undefined,
+	);
+}
+
 export function mountInteractiveMessageCollector<S>(
 	deps: InteractiveMessageCollectorDeps<S>,
 ): InteractiveMessageHandle {
 	const { interaction, response, buttons, store, ownerId, idleMs, logger } = deps;
 	const selects = deps.selects ?? [];
-	let pending: Promise<void> | undefined;
+	let pending = Promise.resolve();
 	let closed = false;
 	let stoppedByCaller = false;
 	let previous = deps.layout;
 	let lastAttachments: readonly Attachment[] | undefined = [...response.attachments.values()];
 
 	function enqueue(task: () => Promise<void>): Promise<void> {
-		const result = (pending ?? Promise.resolve()).then(task);
-		const settled = result.then(
-			() => undefined,
-			() => undefined,
-		);
-		pending = settled;
-		void settled.then(() => {
-			if (pending === settled) {
-				pending = undefined;
-			}
-		});
+		const result = pending.then(task);
+		pending = settled(result);
 		return result;
 	}
 
@@ -138,70 +141,97 @@ export function mountInteractiveMessageCollector<S>(
 		return lastAttachments;
 	}
 
-	const commit: InteractiveMessageCommit<S>[typeof COMMIT_INTERACTIVE_MESSAGE] = (params) => {
-		if (closed) {
-			return Promise.resolve();
-		}
-		return enqueue(async () => {
-			const next = await params.next(store.read());
-			const view = deps.view.render(next);
-			const rendered = renderStatefulView(view, next, {
-				attachments: await readAttachments(),
-				previous,
-			});
-			const updated = await params.interaction.update({ ...rendered, withResponse: true });
-			const attachments = updated.resource?.message?.attachments;
-			lastAttachments = attachments === undefined ? undefined : [...attachments.values()];
-			previous = viewLayout(view);
+	async function applyUpdate(
+		params: InteractiveMessageUpdate<S> & {
+			persistBeforeDelivery: boolean;
+		},
+	): Promise<void> {
+		const next = await params.next(store.read());
+		if (params.persistBeforeDelivery) {
 			store.write(next);
+		}
+		const view = deps.view.render(next);
+		const rendered = renderStatefulView(view, next, {
+			attachments: await readAttachments(),
+			previous,
 		});
-	};
-
-	function createClickContext(
-		clicked: ButtonInteraction,
-	): ComponentContext<S> & InteractiveMessageCommit<S> {
-		return {
-			interaction: clicked,
-			state: store.read(),
-			update: (next) => commit({ interaction: clicked, next: () => next }),
-			[COMMIT_INTERACTIVE_MESSAGE]: commit,
-		};
+		const updated = await params.interaction.update({ ...rendered, withResponse: true });
+		const attachments = updated.resource?.message?.attachments;
+		lastAttachments = attachments === undefined ? undefined : [...attachments.values()];
+		previous = viewLayout(view);
+		if (!params.persistBeforeDelivery) {
+			store.write(next);
+		}
 	}
 
-	function createPickContext(
-		picked: AnySelectMenuInteraction,
-	): SelectComponentContext<S> & InteractiveMessageCommit<S> {
-		return {
-			interaction: picked,
-			values: picked.values,
-			state: store.read(),
-			update: (next) => commit({ interaction: picked, next: () => next }),
-			[COMMIT_INTERACTIVE_MESSAGE]: commit,
-		};
-	}
-
-	async function route(collected: CollectedMessageInteraction): Promise<void> {
+	async function route(params: {
+		collected: CollectedMessageInteraction;
+		turn: HandlerTurn<S>;
+	}): Promise<void> {
+		const { collected, turn } = params;
+		const state = store.read();
 		if (collected.isButton()) {
 			const target = buttons.find((entry) => entry.id === collected.customId);
-			await target?.onClick?.(createClickContext(collected));
+			await target?.onClick?.({ ...turn, state, interaction: collected });
 			return;
 		}
 		if (collected.isAnySelectMenu()) {
 			const target = selects.find((entry) => entry.id === collected.customId);
-			await target?.onSelect(createPickContext(collected));
+			await target?.onSelect({ ...turn, state, interaction: collected, values: collected.values });
 		}
 	}
 
 	async function handleCollected(collected: CollectedMessageInteraction): Promise<void> {
 		try {
-			// Start from the latest committed state. A handler can then wait for a modal
-			// without occupying the queue, which is reserved for commits and closing.
-			for (; pending !== undefined && !closed; ) {
-				await pending;
-			}
-			if (!closed) {
-				await route(collected);
-			}
+			let handled: Promise<void> | undefined;
+			await enqueue(async () => {
+				if (closed) {
+					return;
+				}
+				let ownsTurn = true;
+				let updates = Promise.resolve();
+				// Nested updates already own the main queue turn. A local tail keeps
+				// their edits ordered and drains them before the turn ends.
+				function updateInTurn(task: () => Promise<void>): Promise<void> {
+					const result = updates.then(task);
+					updates = settled(result);
+					return result;
+				}
+				await new Promise<void>((resolve) => {
+					function release(): void {
+						ownsTurn = false;
+						resolve();
+					}
+					const turn: HandlerTurn<S> = {
+						update: (next) => {
+							if (!ownsTurn) {
+								return Promise.reject(
+									new TypeError("Cannot update from a released handler snapshot"),
+								);
+							}
+							return updateInTurn(() =>
+								applyUpdate({
+									interaction: collected,
+									next: () => next,
+									persistBeforeDelivery: false,
+								}),
+							);
+						},
+						[COMMIT_INTERACTIVE_MESSAGE]: (params) => {
+							const task = () => applyUpdate({ ...params, persistBeforeDelivery: true });
+							if (ownsTurn) {
+								return updateInTurn(task);
+							}
+							return closed ? Promise.resolve() : enqueue(task);
+						},
+						[RELEASE_INTERACTIVE_MESSAGE]: release,
+					};
+					handled = route({ collected, turn });
+					void handled.then(release, release);
+				});
+				await updates;
+			});
+			await handled;
 		} catch (error) {
 			// At `error`, and with everything the throw carried: whatever lands here
 			// left the click unanswered — Discord tells the administrator the

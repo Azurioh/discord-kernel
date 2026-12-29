@@ -47,12 +47,16 @@ function createButtonClick(
 ): {
 	interaction: RoutableInteraction;
 	deferUpdate: ReturnType<typeof vi.fn>;
-	editReply: ReturnType<typeof vi.fn<(message: RenderedMessage) => Promise<void>>>;
+	editReply: ReturnType<
+		typeof vi.fn<
+			(message: RenderedMessage) => Promise<{ attachments: Collection<string, Attachment> }>
+		>
+	>;
 } {
 	const deferUpdate = vi.fn().mockResolvedValue(undefined);
 	const editReply = vi
-		.fn<(message: RenderedMessage) => Promise<void>>()
-		.mockResolvedValue(undefined);
+		.fn<(message: RenderedMessage) => Promise<{ attachments: Collection<string, Attachment> }>>()
+		.mockResolvedValue({ attachments });
 	const interaction = {
 		customId: clickedId,
 		isButton: () => true,
@@ -216,6 +220,7 @@ describe("createPersistentPaginator click handling", () => {
 		});
 		editReply.mockImplementation(async () => {
 			order.push("editReply");
+			return { attachments: new Collection() };
 		});
 
 		await paginator.handler.handle(interaction, createRuntime());
@@ -334,7 +339,7 @@ describe("createPersistentPaginator with Components V2 pages", () => {
 	it("rejects a slower V1 page after an overlapping click upgrades the message to V2", async () => {
 		const slower = createDeferred<PersistentPage>();
 		const faster = createDeferred<PersistentPage>();
-		const edited = createDeferred<void>();
+		const edited = createDeferred<{ attachments: Collection<string, Attachment> }>();
 		const fetchPage = vi.fn((page: number) => (page === 1 ? slower.promise : faster.promise));
 		const paginator = createPersistentPaginator({ customId: CUSTOM_ID, fetchPage });
 		const v1Click = createButtonClick(encodePaginatorPage(CUSTOM_ID, 1));
@@ -350,12 +355,78 @@ describe("createPersistentPaginator with Components V2 pages", () => {
 		});
 		await vi.waitFor(() => expect(v2Click.editReply).toHaveBeenCalledOnce());
 		slower.resolve({ view: { content: "Page 1" }, pageCount: PAGE_COUNT });
-		edited.resolve(undefined);
+		edited.resolve({ attachments: new Collection() });
 		await v2;
 
 		await expect(v1).rejects.toThrow(ViewLayoutSwitchError);
 		expect(v1Click.editReply).not.toHaveBeenCalled();
 	});
+
+	it.each(["removal", "upload"] as const)(
+		"uses the attachments from an overlapping %s before rendering the next page",
+		async (change) => {
+			const removing = change === "removal";
+			const file = { id: "file", name: "a.txt" } as Attachment;
+			const full = new Collection([[file.id, file]]);
+			const empty = new Collection<string, Attachment>();
+			const before = removing ? full : empty;
+			const after = removing ? empty : full;
+			const flags = new MessageFlagsBitField(MessageFlags.IsComponentsV2);
+			// Reverse which of the two clicks finishes fetching first.
+			const mutationPage = removing ? 2 : 1;
+			const referencePage = removing ? 1 : 2;
+			const reference = createDeferred<PersistentPage>();
+			const mutation = createDeferred<PersistentPage>();
+			const fetchPage = vi.fn((page: number) =>
+				page === mutationPage ? mutation.promise : reference.promise,
+			);
+			const paginator = createPersistentPaginator({ customId: CUSTOM_ID, fetchPage });
+			const mutatingClick = createButtonClick(
+				encodePaginatorPage(CUSTOM_ID, mutationPage),
+				flags,
+				before,
+			);
+			const referencingClick = createButtonClick(
+				encodePaginatorPage(CUSTOM_ID, referencePage),
+				flags,
+				before,
+			);
+			const [first, second] = removing
+				? [referencingClick, mutatingClick]
+				: [mutatingClick, referencingClick];
+			const firstResult = paginator.handler.handle(first.interaction, createRuntime());
+			const secondResult = paginator.handler.handle(second.interaction, createRuntime());
+			const [mutationResult, referenceResult] = removing
+				? [secondResult, firstResult]
+				: [firstResult, secondResult];
+			const delivered = createDeferred<{ attachments: Collection<string, Attachment> }>();
+			mutatingClick.editReply.mockReturnValueOnce(delivered.promise);
+			await vi.waitFor(() => expect(fetchPage).toHaveBeenCalledTimes(2));
+			mutation.resolve({
+				view: {
+					components: [{ type: "text", content: change }],
+					files: removing ? [] : [{ name: file.name, bytes: new Uint8Array([1]) }],
+				},
+				pageCount: PAGE_COUNT,
+			});
+			await vi.waitFor(() => expect(mutatingClick.editReply).toHaveBeenCalledOnce());
+			reference.resolve({
+				view: { components: [{ type: "file", name: file.name }] },
+				pageCount: PAGE_COUNT,
+			});
+			delivered.resolve({ attachments: after });
+			await mutationResult;
+
+			if (removing) {
+				await expect(referenceResult).rejects.toThrow(MissingAttachmentError);
+				expect(referencingClick.editReply).not.toHaveBeenCalled();
+			} else {
+				await expect(referenceResult).resolves.toBeUndefined();
+				expect(referencingClick.editReply).toHaveBeenCalledOnce();
+				expect(referencingClick.editReply.mock.lastCall?.[0]).not.toHaveProperty("files");
+			}
+		},
+	);
 
 	it("refuses a V1 page over an existing V2 message without acknowledging the click", async () => {
 		const paginator = createPersistentPaginator({

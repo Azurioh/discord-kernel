@@ -132,14 +132,8 @@ async function resetThroughConfirmation(collect: (clicked: unknown) => unknown):
 	await collect(createClick(IDS.resetConfirm).interaction);
 }
 
-it("handles a reset while a field modal is open and saves against the reset subject", async () => {
-	const { screen, collect } = await mountTestEditor({
-		onWritten: async () => undefined,
-		logger: createFakeLogger(),
-	});
-	const submission = createDeferred<unknown>();
-	const awaitModalSubmit = vi.fn(() => submission.promise);
-	const selection = {
+function fieldSelection(awaitModalSubmit: () => Promise<unknown>) {
+	return {
 		customId: IDS.field,
 		user: { id: OWNER },
 		values: ["name"],
@@ -148,22 +142,50 @@ it("handles a reset while a field modal is open and saves against the reset subj
 		showModal: vi.fn(async () => undefined),
 		awaitModalSubmit,
 	};
-	const pendingModal = collect(selection);
+}
+
+function modalSubmission(value: string) {
+	const { update } = createClick(IDS.field);
+	return {
+		isFromMessage: () => true,
+		fields: { fields: new Map([["value", {}]]), getTextInputValue: () => value },
+		message: { attachments: noAttachments() },
+		update,
+	};
+}
+
+it("handles a reset while a field modal is open and saves against the reset subject", async () => {
+	const { screen, collect } = await mountTestEditor({
+		onWritten: async () => undefined,
+		logger: createFakeLogger(),
+	});
+	const submission = createDeferred<unknown>();
+	const awaitModalSubmit = vi.fn(() => submission.promise);
+	const pendingModal = collect(fieldSelection(awaitModalSubmit));
 	await vi.waitFor(() => expect(awaitModalSubmit).toHaveBeenCalledOnce());
 	const reset = resetThroughConfirmation(collect);
 	try {
 		await vi.waitFor(() => expect(screen.store.read().subject.name).toBe("after"));
 	} finally {
-		const { update } = createClick(IDS.field);
-		submission.resolve({
-			isFromMessage: () => true,
-			fields: { fields: new Map([["value", {}]]), getTextInputValue: () => "submitted" },
-			message: { attachments: noAttachments() },
-			update,
-		});
+		submission.resolve(modalSubmission("submitted"));
 		await Promise.all([reset, pendingModal]);
 	}
 	expect(screen.store.read().subject.name).toBe("after/submitted");
+});
+
+it("uses the last saved subject even when Discord rejected its modal response", async () => {
+	const onWritten = vi.fn(async () => undefined);
+	const { screen, collect } = await mountTestEditor({ onWritten, logger: createFakeLogger() });
+	const first = modalSubmission("first");
+	first.update.mockRejectedValueOnce(new ValidationError("Discord refused the response"));
+	const second = modalSubmission("second");
+
+	await collect(fieldSelection(async () => first));
+	await collect(fieldSelection(async () => second));
+
+	expect(onWritten).toHaveBeenCalledTimes(2);
+	expect(second.update).toHaveBeenCalledOnce();
+	expect(screen.store.read().subject.name).toBe("before/first/second");
 });
 
 describe("mountSettingsEditor: onWritten's failure after a successful write", () => {

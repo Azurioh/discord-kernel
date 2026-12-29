@@ -1,5 +1,6 @@
 import { type Attachment, Collection, ComponentType, EmbedBuilder, MessageFlags } from "discord.js";
 import { describe, expect, it, vi } from "vitest";
+import { releaseInteractiveMessage } from "@/discord/components/interactive-message/commit-interactive-message";
 import {
 	COLLECTOR_IDLE_MS,
 	type InteractiveSelect,
@@ -10,7 +11,7 @@ import {
 import { createStateStore } from "@/discord/components/interactive-message/state-store";
 import { type Button, createButton } from "@/discord/interaction/button";
 import { createStringSelect } from "@/discord/interaction/select-menu";
-import type { RenderedMessage } from "@/discord/view/render-view";
+import { type RenderedMessage, renderView } from "@/discord/view/render-view";
 import { MissingAttachmentError, ViewLayoutSwitchError } from "@/discord/view/view-errors";
 import type { ViewLayout } from "@/discord/view/view-layout";
 import { createDeferred } from "../../../support/deferred";
@@ -397,10 +398,37 @@ describe("mountInteractiveMessageCollector", () => {
 		expect(store.read()).toEqual({ value: 2 });
 	});
 
+	it("runs an async button handler from its snapshot through its update", async () => {
+		const lookup = createDeferred<void>();
+		const started = vi.fn();
+		const delayed = createButton<Counter>({
+			id: "delayed",
+			onClick: async (ctx) => {
+				started();
+				await lookup.promise;
+				await ctx.update({ value: ctx.state.value + 1 });
+			},
+		});
+		const { collect, store } = mount([delayed, INCREMENT]);
+		const first = collect(createClick(delayed.id).interaction);
+		await vi.waitFor(() => expect(started).toHaveBeenCalledOnce());
+		const second = collect(createClick(INCREMENT.id).interaction);
+		lookup.resolve(undefined);
+		await Promise.all([first, second]);
+
+		expect(store.read()).toEqual({ value: 2 });
+	});
+
 	it("handles a second click while a modal handler still awaits submission", async () => {
 		const prompt = createDeferred<void>();
 		const opened = vi.fn(() => prompt.promise);
-		const modal = createButton<Counter>({ id: "modal", onClick: opened });
+		const modal = createButton<Counter>({
+			id: "modal",
+			onClick: (ctx) => {
+				releaseInteractiveMessage(ctx);
+				return opened();
+			},
+		});
 		const { collect, store } = mount([modal, INCREMENT]);
 
 		const waiting = collect(createClick(modal.id).interaction);
@@ -427,6 +455,9 @@ describe("mountInteractiveMessageCollector", () => {
 			const after = removed ? empty : full;
 			const view: InteractiveView<Counter> = {
 				render: ({ value }) => {
+					if (value === 0 && !removed) {
+						return { components: [{ type: "text", content: "Waiting for a file" }] };
+					}
 					if (value === 1) {
 						return {
 							components: [{ type: "text", content: change }],
@@ -436,9 +467,14 @@ describe("mountInteractiveMessageCollector", () => {
 					return { components: [{ type: "file", name: file.name }] };
 				},
 			};
+			const initial = { value: 0 };
+			expect(
+				renderView(view.render(initial), { state: initial, attachments: [...before.values()] })
+					.components,
+			).toHaveLength(1);
 			const { collect, end, editReply, logger, store } = mount(
 				[INCREMENT],
-				{ value: 0 },
+				initial,
 				[],
 				undefined,
 				{ view, layout: "v2", attachments: before },

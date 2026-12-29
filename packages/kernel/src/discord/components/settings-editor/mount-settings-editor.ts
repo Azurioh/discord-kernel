@@ -4,7 +4,10 @@ import type {
 	ModalMessageModalSubmitInteraction,
 } from "discord.js";
 import type { Clock } from "@/clock";
-import { commitInteractiveMessage } from "@/discord/components/interactive-message/commit-interactive-message";
+import {
+	commitInteractiveMessage,
+	releaseInteractiveMessage,
+} from "@/discord/components/interactive-message/commit-interactive-message";
 import type {
 	InteractiveMessageHandle,
 	InteractiveSelect,
@@ -348,7 +351,7 @@ export async function mountSettingsEditor<S, A, F extends string>(
 			});
 			return;
 		}
-		const submission = await promptEditorFieldValue(
+		const pendingSubmission = promptEditorFieldValue(
 			ctx.interaction,
 			field,
 			options.currentValue(ctx.state.subject, fieldKey),
@@ -356,6 +359,8 @@ export async function mountSettingsEditor<S, A, F extends string>(
 			locale,
 			options.logger,
 		);
+		releaseInteractiveMessage(ctx);
+		const submission = await pendingSubmission;
 		if (submission === null) {
 			return;
 		}
@@ -382,7 +387,7 @@ export async function mountSettingsEditor<S, A, F extends string>(
 		ctx: EditorTriggerContext<SettingsEditorState<S, A>>,
 		group: SettingsEditorGroupField<F>,
 	): Promise<void> {
-		const prompt = await promptEditorGroupValue(
+		const pendingSubmission = promptEditorGroupValue(
 			ctx.interaction,
 			group,
 			(memberKey) => options.currentValue(ctx.state.subject, memberKey),
@@ -391,6 +396,8 @@ export async function mountSettingsEditor<S, A, F extends string>(
 			locale,
 			options.logger,
 		);
+		releaseInteractiveMessage(ctx);
+		const prompt = await pendingSubmission;
 		if (prompt === null) {
 			return;
 		}

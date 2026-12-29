@@ -1,3 +1,4 @@
+import type { Attachment } from "discord.js";
 import { createKeyedQueue } from "@/concurrency/keyed-queue";
 import { openToAnyone } from "@/discord/components/component-access";
 import type {
@@ -42,9 +43,10 @@ function normalisePageCount(pageCount: number): number {
 	return Math.max(FIRST_PAGE, Math.floor(pageCount));
 }
 
-/** Layout shared by all requests currently fetching or editing the same message. */
+/** Message state shared by all requests currently fetching or editing it. */
 interface PendingPageEdits {
 	layout: ViewLayout;
+	attachments: readonly Attachment[];
 	requests: number;
 }
 
@@ -193,7 +195,11 @@ export function createPersistentPaginator(
 		}
 		const { id, flags, attachments } = interaction.message;
 		const incomingLayout = messageViewLayout(flags);
-		const active = pending.get(id) ?? { layout: incomingLayout, requests: 0 };
+		const active = pending.get(id) ?? {
+			layout: incomingLayout,
+			attachments: [...attachments.values()],
+			requests: 0,
+		};
 		active.requests++;
 		if (incomingLayout === "v2") {
 			active.layout = "v2";
@@ -209,12 +215,13 @@ export function createPersistentPaginator(
 				const rendered = renderView(view, {
 					state,
 					previous: active.layout,
-					attachments: [...attachments.values()],
+					attachments: active.attachments,
 				});
 				if (incomingLayout === "v2") {
 					await interaction.deferUpdate();
 				}
-				await interaction.editReply(rendered);
+				const edited = await interaction.editReply(rendered);
+				active.attachments = [...edited.attachments.values()];
 				if (viewLayout(view) === "v2") {
 					active.layout = "v2";
 				}
