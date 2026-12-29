@@ -1,4 +1,4 @@
-import { Collection, ComponentType, EmbedBuilder, MessageFlags } from "discord.js";
+import { type Attachment, Collection, ComponentType, EmbedBuilder, MessageFlags } from "discord.js";
 import { describe, expect, it, vi } from "vitest";
 import {
 	COLLECTOR_IDLE_MS,
@@ -11,7 +11,7 @@ import { createStateStore } from "@/discord/components/interactive-message/state
 import { type Button, createButton } from "@/discord/interaction/button";
 import { createStringSelect } from "@/discord/interaction/select-menu";
 import type { RenderedMessage } from "@/discord/view/render-view";
-import { ViewLayoutSwitchError } from "@/discord/view/view-errors";
+import { MissingAttachmentError, ViewLayoutSwitchError } from "@/discord/view/view-errors";
 import type { ViewLayout } from "@/discord/view/view-layout";
 import { createDeferred } from "../../../support/deferred";
 import { createFakeLogger } from "../../../support/fake-logger";
@@ -31,12 +31,14 @@ function createView(): InteractiveView<Counter> {
 	};
 }
 
-/** A control both layouts render: in a V1 row, or in a V2 `buttons` node and a section. */
+/** A control both layouts render in a button row. */
 const INCREMENT = createButton<Counter>({
 	id: "increment",
 	label: "+1",
 	onClick: (ctx) => ctx.update({ value: ctx.state.value + 1 }),
 });
+
+const ACCESSORY = createButton<Counter>({ id: "accessory", label: "Accessory" });
 
 const PICK = createStringSelect({ id: "pick", options: [{ label: "One", value: "1" }] });
 
@@ -64,7 +66,7 @@ function v2Controls(): InteractiveView<Counter> {
 						{
 							type: "section",
 							texts: [`Value ${state.value}`],
-							accessory: { button: INCREMENT },
+							accessory: { button: ACCESSORY },
 						},
 					],
 				},
@@ -82,13 +84,26 @@ function switchingView(from: ViewLayout): InteractiveView<Counter> {
 	return { render: (state) => (state.value === 0 ? first : then).render(state) };
 }
 
-/** Every `disabled` the rendered components carry, nested ones included. */
-function disabledOf(message: RenderedMessage): boolean[] {
-	return (
-		JSON.stringify(message.components.map((component) => component.toJSON()))
-			.match(/"disabled":(true|false)/g)
-			?.map((match) => match.endsWith("true")) ?? []
-	);
+/** Every interactive component's custom ID and disabled state, including nested controls. */
+function controlsOf(message: RenderedMessage): Record<string, boolean> {
+	const json = message.components.map((component) => component.toJSON());
+	const controls: Record<string, boolean> = {};
+	collectControls({ value: json, controls });
+	return controls;
+}
+
+function collectControls(params: { value: unknown; controls: Record<string, boolean> }): void {
+	const { value, controls } = params;
+	if (typeof value !== "object" || value === null) {
+		return;
+	}
+	if ("custom_id" in value && typeof value.custom_id === "string" && "disabled" in value) {
+		expect(controls).not.toHaveProperty(value.custom_id);
+		controls[value.custom_id] = value.disabled === true;
+	}
+	for (const child of Object.values(value)) {
+		collectControls({ value: child, controls });
+	}
 }
 
 /**
@@ -96,8 +111,14 @@ function disabledOf(message: RenderedMessage): boolean[] {
  * the type guards it sorts button from select menu with, and the message the
  * control sits on — which is what an update plans its attachments against.
  */
-function createClick(customId: string, userId = OWNER_ID) {
-	const update = vi.fn(async () => undefined);
+function createClick(
+	customId: string,
+	userId = OWNER_ID,
+	attachments = new Collection<string, Attachment>(),
+) {
+	const update = vi.fn<(payload: RenderedMessage) => Promise<unknown>>().mockResolvedValue({
+		resource: { message: { attachments } },
+	});
 	return {
 		update,
 		interaction: {
@@ -106,14 +127,14 @@ function createClick(customId: string, userId = OWNER_ID) {
 			update,
 			isButton: () => true,
 			isAnySelectMenu: () => false,
-			message: { attachments: new Collection() },
+			message: { attachments },
 		} as unknown as Parameters<NonNullable<Button<Counter>["onClick"]>>[0]["interaction"],
 	};
 }
 
 /** The same, for a menu: `values` is what the collector unwraps into the context. */
 function createPick(customId: string, values: string[], userId = OWNER_ID) {
-	const update = vi.fn(async () => undefined);
+	const update = vi.fn(async () => ({ resource: { message: { attachments: new Collection() } } }));
 	return {
 		update,
 		interaction: {
@@ -137,7 +158,11 @@ function mount(
 	initial: Counter = { value: 0 },
 	selects: InteractiveSelect<Counter>[] = [],
 	onEnd?: () => Promise<void> | void,
-	rendering: { view?: InteractiveView<Counter>; layout?: ViewLayout } = {},
+	rendering: {
+		view?: InteractiveView<Counter>;
+		layout?: ViewLayout;
+		attachments?: Collection<string, Attachment>;
+	} = {},
 ) {
 	const handlers = new Map<string, (arg: unknown) => unknown>();
 	const collectorOptions: { idle?: number; filter?: (clicked: unknown) => boolean } = {};
@@ -160,7 +185,9 @@ function mount(
 		};
 	});
 
-	const editReply = vi.fn(async () => undefined);
+	const editReply = vi
+		.fn<(payload: RenderedMessage) => Promise<void>>()
+		.mockResolvedValue(undefined);
 	const logger = createFakeLogger();
 	const store = createStateStore(initial);
 	const view = rendering.view ?? createView();
@@ -171,7 +198,8 @@ function mount(
 			typeof mountInteractiveMessageCollector<Counter>
 		>[0]["interaction"],
 		response: {
-			attachments: new Collection(),
+			id: "message",
+			attachments: rendering.attachments ?? new Collection(),
 			createMessageComponentCollector,
 		} as unknown as Parameters<typeof mountInteractiveMessageCollector<Counter>>[0]["response"],
 		buttons,
@@ -258,8 +286,8 @@ describe("mountInteractiveMessageCollector", () => {
 	});
 
 	it.each([
-		["V1", v1Controls(), "v1", 2],
-		["V2", v2Controls(), "v2", 3],
+		["V1", v1Controls(), "v1", { increment: true, pick: true }],
+		["V2", v2Controls(), "v2", { increment: true, pick: true, accessory: true }],
 	] as const)(
 		"leaves every %s control visibly inert once the collector ends",
 		async (_layout, view, layout, controls) => {
@@ -272,9 +300,7 @@ describe("mountInteractiveMessageCollector", () => {
 			if (ended === undefined) {
 				throw new Error("expected the ended render to be sent");
 			}
-			const flags = disabledOf(ended);
-			expect(flags).toHaveLength(controls);
-			expect(flags.every(Boolean)).toBe(true);
+			expect(controlsOf(ended)).toEqual(controls);
 			// Neutralising the controls leaves the message's attachments alone.
 			expect(ended).not.toHaveProperty("files");
 			expect(ended).not.toHaveProperty("attachments");
@@ -357,7 +383,7 @@ describe("mountInteractiveMessageCollector", () => {
 
 	it("routes overlapping clicks against the last successful state", async () => {
 		const { collect, store } = mount([INCREMENT]);
-		const release = createDeferred<undefined>();
+		const release = createDeferred<unknown>();
 		const first = createClick("increment");
 		first.update.mockReturnValueOnce(release.promise);
 		const second = createClick("increment");
@@ -365,11 +391,119 @@ describe("mountInteractiveMessageCollector", () => {
 		const firstHandled = collect(first.interaction);
 		await vi.waitFor(() => expect(first.update).toHaveBeenCalledOnce());
 		const secondHandled = collect(second.interaction);
-		release.resolve(undefined);
+		release.resolve({ resource: { message: { attachments: new Collection() } } });
 		await Promise.all([firstHandled, secondHandled]);
 
 		expect(store.read()).toEqual({ value: 2 });
 	});
+
+	it("handles a second click while a modal handler still awaits submission", async () => {
+		const prompt = createDeferred<void>();
+		const opened = vi.fn(() => prompt.promise);
+		const modal = createButton<Counter>({ id: "modal", onClick: opened });
+		const { collect, store } = mount([modal, INCREMENT]);
+
+		const waiting = collect(createClick(modal.id).interaction);
+		await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce());
+		const click = createClick(INCREMENT.id);
+		const handled = collect(click.interaction);
+		try {
+			await vi.waitFor(() => expect(click.update).toHaveBeenCalledOnce());
+			expect(store.read()).toEqual({ value: 1 });
+		} finally {
+			prompt.resolve(undefined);
+			await Promise.all([waiting, handled]);
+		}
+	});
+
+	it.each(["removed", "uploaded"] as const)(
+		"uses the resulting message attachments after a file is %s",
+		async (change) => {
+			const removed = change === "removed";
+			const file = { id: "file", name: "a.txt" } as Attachment;
+			const empty = new Collection<string, Attachment>();
+			const full = new Collection([[file.id, file]]);
+			const before = removed ? full : empty;
+			const after = removed ? empty : full;
+			const view: InteractiveView<Counter> = {
+				render: ({ value }) => {
+					if (value === 1) {
+						return {
+							components: [{ type: "text", content: change }],
+							files: removed ? [] : [{ name: file.name, bytes: new Uint8Array([1]) }],
+						};
+					}
+					return { components: [{ type: "file", name: file.name }] };
+				},
+			};
+			const { collect, end, editReply, logger, store } = mount(
+				[INCREMENT],
+				{ value: 0 },
+				[],
+				undefined,
+				{ view, layout: "v2", attachments: before },
+			);
+			const release = createDeferred<unknown>();
+			const first = createClick(INCREMENT.id, OWNER_ID, before);
+			first.update.mockReturnValueOnce(release.promise);
+			const firstHandled = collect(first.interaction);
+			await vi.waitFor(() => expect(first.update).toHaveBeenCalledOnce());
+			const second = createClick(INCREMENT.id, OWNER_ID, before);
+			second.update.mockResolvedValueOnce({ resource: { message: { attachments: after } } });
+			const secondHandled = collect(second.interaction);
+			release.resolve({ resource: { message: { attachments: after } } });
+			await Promise.all([firstHandled, secondHandled]);
+
+			if (removed) {
+				expect(second.update).not.toHaveBeenCalled();
+				expect(store.read()).toEqual({ value: 1 });
+				expect(logger.error).toHaveBeenCalledWith(
+					expect.objectContaining({
+						err: expect.objectContaining({ name: MissingAttachmentError.name }),
+					}),
+					expect.any(String),
+				);
+			} else {
+				expect(second.update).toHaveBeenCalledOnce();
+				expect(second.update.mock.lastCall?.[0]).not.toHaveProperty("files");
+				expect(store.read()).toEqual({ value: 2 });
+			}
+			await end();
+			expect(editReply).toHaveBeenCalledOnce();
+			expect(editReply.mock.lastCall?.[0]).not.toHaveProperty("files");
+		},
+	);
+
+	it.each(["idle", "explicit stop"] as const)(
+		"publishes the committed state once on %s after a pending update",
+		async (reason) => {
+			const onEnd = vi.fn(() => {
+				published.push(store.read().value);
+			});
+			const published: number[] = [];
+			const { collect, end, handle, editReply, store } = mount(
+				[INCREMENT],
+				{ value: 0 },
+				[],
+				onEnd,
+			);
+			const click = createClick(INCREMENT.id);
+			const release = createDeferred<unknown>();
+			click.update.mockReturnValueOnce(release.promise);
+			const handled = collect(click.interaction);
+			await vi.waitFor(() => expect(click.update).toHaveBeenCalledOnce());
+
+			const closing = reason === "idle" ? end() : handle.stop();
+			const publishedDuringEdit = [...published];
+			release.resolve({ resource: { message: { attachments: new Collection() } } });
+			await Promise.all([handled, closing]);
+			await vi.waitFor(() => expect(onEnd).toHaveBeenCalledOnce());
+
+			expect(published).toEqual([1]);
+			expect(publishedDuringEdit).toEqual([]);
+			expect(editReply).toHaveBeenCalledTimes(reason === "idle" ? 1 : 0);
+		},
+	);
 
 	it("refuses V1 after a V1 → V2 update, following the layout from render to render", async () => {
 		const toggle = createButton<Counter>({

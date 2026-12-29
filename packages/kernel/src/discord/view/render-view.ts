@@ -119,8 +119,9 @@ export function renderView<S = never>(view: View<S>, options: RenderOptions<S>):
 			...flagsOf(true, ephemeral),
 		};
 	}
+	const content = view.content ?? (options.previous === "v1" ? "" : undefined);
 	return {
-		...(view.content === undefined ? {} : { content: view.content }),
+		...(content === undefined ? {} : { content }),
 		embeds: [...(view.embeds ?? [])],
 		components: (view.rows ?? [])
 			.filter((row) => row !== null)

@@ -55,7 +55,9 @@ async function mount(render: PaginatorRender<string>, items: string[] = ITEMS) {
 		response,
 		/** Click a navigation button and hand back what the click updated the message with. */
 		click: async (customId: string): Promise<RenderedMessage | undefined> => {
-			const update = vi.fn(async (_payload: RenderedMessage) => undefined);
+			const update = vi.fn(async (_payload: RenderedMessage) => ({
+				resource: { message: response },
+			}));
 			await handlers.get("collect")?.({
 				customId,
 				user: { id: OWNER_ID },
@@ -82,6 +84,16 @@ describe("PaginatorRender", () => {
 		const view: View<PageState> = V1_RENDER(["a"], 1, 1, 1);
 
 		expect(renderedComponents(view, { page: 1 })).toEqual([]);
+	});
+
+	it("clears the first page's content when the next V1 page only has an embed", async () => {
+		const { click, editReply } = await mount((items, page, count, size) => {
+			const { embeds } = V1_RENDER(items, page, count, size);
+			return { embeds, ...(page === 1 ? { content: "First page introduction" } : {}) };
+		});
+
+		expect(editReply.mock.calls[0]?.[0].content).toBe("First page introduction");
+		expect(await click(NEXT_ID)).toMatchObject({ content: "", embeds: [expect.anything()] });
 	});
 
 	it("appends navigation after an existing V1 action row", async () => {

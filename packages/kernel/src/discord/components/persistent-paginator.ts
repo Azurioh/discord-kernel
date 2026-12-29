@@ -1,3 +1,4 @@
+import { createKeyedQueue } from "@/concurrency/keyed-queue";
 import { openToAnyone } from "@/discord/components/component-access";
 import type {
 	ComponentHandler,
@@ -20,6 +21,7 @@ import { withNavigation } from "@/discord/components/paginator/with-navigation";
 import { createButton } from "@/discord/interaction/button";
 import { messageViewLayout, type RenderedMessage, renderView } from "@/discord/view/render-view";
 import type { ButtonsRow, View } from "@/discord/view/view";
+import { type ViewLayout, viewLayout } from "@/discord/view/view-layout";
 
 /** Separator the {@link ComponentRouter} already matches a handler prefix on. */
 const ID_SEPARATOR = ":";
@@ -38,6 +40,12 @@ function normalisePageCount(pageCount: number): number {
 		return FIRST_PAGE;
 	}
 	return Math.max(FIRST_PAGE, Math.floor(pageCount));
+}
+
+/** Layout shared by all requests currently fetching or editing the same message. */
+interface PendingPageEdits {
+	layout: ViewLayout;
+	requests: number;
 }
 
 /** One rendered page: what the caller's data source produces for a page index. */
@@ -115,6 +123,8 @@ export function createPersistentPaginator(
 ): PersistentPaginator {
 	const { customId, fetchPage } = options;
 	const labels = resolveLabels(options.labels);
+	const edits = createKeyedQueue();
+	const pending = new Map<string, PendingPageEdits>();
 
 	function navigation(state: PageState, count: number): ButtonsRow<PageState> | null {
 		// A single page has nothing to navigate to, so it carries no navigation row at all.
@@ -181,20 +191,40 @@ export function createPersistentPaginator(
 				"Unreadable paginator page, falling back to the first page",
 			);
 		}
-		const previous = messageViewLayout(interaction.message.flags);
-		if (previous === "v1") {
-			await interaction.deferUpdate();
+		const { id, flags, attachments } = interaction.message;
+		const incomingLayout = messageViewLayout(flags);
+		const active = pending.get(id) ?? { layout: incomingLayout, requests: 0 };
+		active.requests++;
+		if (incomingLayout === "v2") {
+			active.layout = "v2";
 		}
-		const { view, state } = await loadPage(decoded ?? FIRST_PAGE);
-		const rendered = renderView(view, {
-			state,
-			previous,
-			attachments: [...interaction.message.attachments.values()],
-		});
-		if (previous === "v2") {
-			await interaction.deferUpdate();
+		pending.set(id, active);
+
+		try {
+			if (incomingLayout === "v1") {
+				await interaction.deferUpdate();
+			}
+			const { view, state } = await loadPage(decoded ?? FIRST_PAGE);
+			await edits.run(id, async () => {
+				const rendered = renderView(view, {
+					state,
+					previous: active.layout,
+					attachments: [...attachments.values()],
+				});
+				if (incomingLayout === "v2") {
+					await interaction.deferUpdate();
+				}
+				await interaction.editReply(rendered);
+				if (viewLayout(view) === "v2") {
+					active.layout = "v2";
+				}
+			});
+		} finally {
+			active.requests--;
+			if (active.requests === 0) {
+				pending.delete(id);
+			}
 		}
-		await interaction.editReply(rendered);
 	}
 
 	return {

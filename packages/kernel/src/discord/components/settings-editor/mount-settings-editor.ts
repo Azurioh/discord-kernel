@@ -4,6 +4,7 @@ import type {
 	ModalMessageModalSubmitInteraction,
 } from "discord.js";
 import type { Clock } from "@/clock";
+import { commitInteractiveMessage } from "@/discord/components/interactive-message/commit-interactive-message";
 import type {
 	InteractiveMessageHandle,
 	InteractiveSelect,
@@ -49,7 +50,6 @@ import {
 } from "@/discord/components/settings-editor/settings-editor-fields";
 import { SETTINGS_EDITOR_MESSAGES } from "@/discord/i18n";
 import { type Button, type ComponentContext, createButton } from "@/discord/interaction/button";
-import { renderStatefulView } from "@/discord/view/render-stateful-view";
 import { BusinessError } from "@/errors/business-error";
 import { describeError } from "@/errors/describe-error";
 import { resolveBusinessMessage } from "@/i18n/business-message";
@@ -194,17 +194,6 @@ export interface SettingsEditorOptions<S, A, F extends string> {
 }
 
 /**
- * The mounted screen, filled in once `mountInteractiveMessage` returns. The
- * controls need their behaviour before the message exists, so they close over
- * this cell — the shape `delete.subcommand.ts` uses for the same reason.
- */
-interface MountedScreen<S, A> {
-	screen:
-		| (InteractiveMessageHandle & { readonly store: StateStore<SettingsEditorState<S, A>> })
-		| null;
-}
-
-/**
  * What triggers a field's own round trip, whichever control reached it: the
  * embeds layout's field select, or a card layout's per-entry button. Both
  * {@link ComponentContext} and
@@ -218,17 +207,6 @@ interface EditorTriggerContext<S> {
 	readonly interaction: MessageComponentInteraction;
 	readonly state: S;
 	update(next: S): Promise<void>;
-}
-
-/**
- * The view, filled in once it is built. A card layout's per-field buttons must
- * exist *before* `createCardEditorView` returns — the card renders their
- * `Section` from them — yet their own `onClick` needs the very view being
- * built to re-render through. This cell is what lets the buttons close over
- * "the view, whenever it exists" instead of a value that is not there yet.
- */
-interface MountedView<S, A> {
-	view: InteractiveView<SettingsEditorState<S, A>> | null;
 }
 
 /**
@@ -250,8 +228,6 @@ export async function mountSettingsEditor<S, A, F extends string>(
 ): Promise<InteractiveMessageHandle & { readonly store: StateStore<SettingsEditorState<S, A>> }> {
 	const { translator, locale } = options;
 	const { ids } = options;
-	const mounted: MountedScreen<S, A> = { screen: null };
-	const mountedView: MountedView<S, A> = { view: null };
 	// Every level's fields, flattened: a pick is routed by key, and the key is
 	// unique across the screen whichever level offered it.
 	const allFields: readonly SettingsEditorField<F>[] = [
@@ -347,13 +323,7 @@ export async function mountSettingsEditor<S, A, F extends string>(
 		ctx: EditorTriggerContext<SettingsEditorState<S, A>>,
 		fieldKey: string,
 	): Promise<void> {
-		const view = mountedView.view;
-		if (view === null || !isEditorField(allFields, fieldKey)) {
-			// `view` is unreachable while `null`: nothing can click a control before
-			// `mountInteractiveMessage` sends the message it belongs to, and `view` is
-			// assigned before that call. An unrecognised key cannot happen from either
-			// control either — both are built from `allFields` — but is not worth
-			// throwing over.
+		if (!isEditorField(allFields, fieldKey)) {
 			return;
 		}
 		const field = editorField(allFields, fieldKey);
@@ -365,7 +335,7 @@ export async function mountSettingsEditor<S, A, F extends string>(
 			// A level: descending writes nothing, so it answers the click by
 			// re-rendering rather than going through `applyChange` — there is no
 			// outcome to report.
-			const state = mounted.screen?.store.read() ?? ctx.state;
+			const { state } = ctx;
 			await ctx.update({
 				...state,
 				path: pushLevel(state.path, field.levelKey),
@@ -390,20 +360,16 @@ export async function mountSettingsEditor<S, A, F extends string>(
 			return;
 		}
 
-		// Read at submit time rather than at pick time: a modal can stay open for
-		// minutes, during which the screen may have moved on to another subject.
-		const state = mounted.screen?.store.read() ?? ctx.state;
-		const next = await applyChange(
-			state,
-			() => options.save(state.subject, fieldKey, submission),
-			fieldNotice(field, submission),
-		);
-		mounted.screen?.store.write(next);
-		await submission.interaction.update(
-			renderStatefulView(view.render(next), next, {
-				attachments: [...submission.interaction.message.attachments.values()],
-			}),
-		);
+		await commitInteractiveMessage({
+			context: ctx,
+			interaction: submission.interaction,
+			next: (state) =>
+				applyChange(
+					state,
+					() => options.save(state.subject, fieldKey, submission),
+					fieldNotice(field, submission),
+				),
+		});
 	}
 
 	/**
@@ -416,10 +382,6 @@ export async function mountSettingsEditor<S, A, F extends string>(
 		ctx: EditorTriggerContext<SettingsEditorState<S, A>>,
 		group: SettingsEditorGroupField<F>,
 	): Promise<void> {
-		const view = mountedView.view;
-		if (view === null) {
-			return;
-		}
 		const prompt = await promptEditorGroupValue(
 			ctx.interaction,
 			group,
@@ -440,23 +402,18 @@ export async function mountSettingsEditor<S, A, F extends string>(
 			return;
 		}
 
-		// Read at submit time rather than at pick time, exactly as `editField`
-		// does: a modal can stay open for minutes, during which the screen may
-		// have moved on to another subject.
-		const state = mounted.screen?.store.read() ?? ctx.state;
-		const next = await applyChange(
-			state,
-			() => saveGroup(state.subject, group.key, prompt.values, prompt.interaction),
-			translator.translate(locale, SETTINGS_EDITOR_MESSAGES.fieldSaved, {
-				field: translator.translate(locale, group.labelKey),
-			}),
-		);
-		mounted.screen?.store.write(next);
-		await prompt.interaction.update(
-			renderStatefulView(view.render(next), next, {
-				attachments: [...prompt.interaction.message.attachments.values()],
-			}),
-		);
+		await commitInteractiveMessage({
+			context: ctx,
+			interaction: prompt.interaction,
+			next: (state) =>
+				applyChange(
+					state,
+					() => saveGroup(state.subject, group.key, prompt.values, prompt.interaction),
+					translator.translate(locale, SETTINGS_EDITOR_MESSAGES.fieldSaved, {
+						field: translator.translate(locale, group.labelKey),
+					}),
+				),
+		});
 	}
 
 	const buttons = createEditorButtons<S, A>(ids, translator, locale, {
@@ -465,14 +422,19 @@ export async function mountSettingsEditor<S, A, F extends string>(
 		// that carries it out are deliberately two different ones.
 		onReset: (clickCtx) =>
 			clickCtx.update({ ...clickCtx.state, confirming: SETTINGS_EDITOR_RESET_CONFIRMING }),
-		onConfirmReset: async (clickCtx) => {
-			const next = await applyChange(
-				clickCtx.state,
-				() => options.reset(clickCtx.state.subject),
-				translator.translate(locale, SETTINGS_EDITOR_MESSAGES.resetDone),
-			);
-			await clickCtx.update({ ...next, confirming: null });
-		},
+		onConfirmReset: (clickCtx) =>
+			commitInteractiveMessage({
+				context: clickCtx,
+				interaction: clickCtx.interaction,
+				next: async (state) => {
+					const next = await applyChange(
+						state,
+						() => options.reset(state.subject),
+						translator.translate(locale, SETTINGS_EDITOR_MESSAGES.resetDone),
+					);
+					return { ...next, confirming: null };
+				},
+			}),
 		onCancelReset: (clickCtx) =>
 			clickCtx.update({
 				...clickCtx.state,
@@ -615,13 +577,12 @@ export async function mountSettingsEditor<S, A, F extends string>(
 			},
 		});
 	}
-	mountedView.view = view;
 
 	// The screen's own after the editor's, so a caller cannot shadow a control
 	// the editor depends on: `mountInteractiveMessage` routes to the first match.
 	const allButtons = [...buttons.all, ...fieldButtons, ...(options.buttons ?? [])];
 
-	mounted.screen = await mountInteractiveMessage<SettingsEditorState<S, A>>(interaction, {
+	return mountInteractiveMessage<SettingsEditorState<S, A>>(interaction, {
 		initialState: {
 			subject: options.initial.subject,
 			assets: options.initial.assets,
@@ -635,7 +596,6 @@ export async function mountSettingsEditor<S, A, F extends string>(
 		ownerId: interaction.user.id,
 		logger: options.logger,
 	});
-	return mounted.screen;
 }
 
 /**

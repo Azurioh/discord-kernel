@@ -13,6 +13,7 @@ import { ValidationError } from "@/errors/business-error";
 import type { Locale } from "@/i18n/locale";
 import type { Translator } from "@/i18n/translator";
 import type { Logger } from "@/logger";
+import { createDeferred } from "../../../support/deferred";
 import { createFakeLogger } from "../../../support/fake-logger";
 
 const OWNER = "admin-1";
@@ -46,7 +47,7 @@ function noAttachments(): Collection<string, { name: string }> {
 
 /** A click on one of the editor's own buttons, by custom id. */
 function createClick(customId: string) {
-	const update = vi.fn(async () => undefined);
+	const update = vi.fn(async () => ({ resource: { message: { attachments: new Collection() } } }));
 	return {
 		update,
 		interaction: {
@@ -66,10 +67,7 @@ interface MountOptions {
 }
 
 /**
- * Mount a minimal, one-field embeds-layout editor — just enough to drive
- * `applyChange` through the reset button, the shortest path to it — and hand
- * back the collector's `collect` plus the store the screen writes state
- * through.
+ * Mount a one-field embeds-layout editor and expose its collector and store.
  */
 async function mountTestEditor(options: MountOptions) {
 	const response = {
@@ -109,7 +107,10 @@ async function mountTestEditor(options: MountOptions) {
 		fields: FIELDS,
 		initial: { subject: { name: "before" }, assets: [] },
 		currentValue: () => textFieldValue(null),
-		save: async (subject) => ({ subject, assets: [] }),
+		save: async (subject, _key, submission) => ({
+			subject: { name: `${subject.name}/${submission.value}` },
+			assets: [],
+		}),
 		reset: async () => ({ subject: { name: "after" }, assets: [] }),
 		chrome,
 		onWritten: options.onWritten,
@@ -130,6 +131,40 @@ async function resetThroughConfirmation(collect: (clicked: unknown) => unknown):
 	await collect(createClick(IDS.reset).interaction);
 	await collect(createClick(IDS.resetConfirm).interaction);
 }
+
+it("handles a reset while a field modal is open and saves against the reset subject", async () => {
+	const { screen, collect } = await mountTestEditor({
+		onWritten: async () => undefined,
+		logger: createFakeLogger(),
+	});
+	const submission = createDeferred<unknown>();
+	const awaitModalSubmit = vi.fn(() => submission.promise);
+	const selection = {
+		customId: IDS.field,
+		user: { id: OWNER },
+		values: ["name"],
+		isButton: () => false,
+		isAnySelectMenu: () => true,
+		showModal: vi.fn(async () => undefined),
+		awaitModalSubmit,
+	};
+	const pendingModal = collect(selection);
+	await vi.waitFor(() => expect(awaitModalSubmit).toHaveBeenCalledOnce());
+	const reset = resetThroughConfirmation(collect);
+	try {
+		await vi.waitFor(() => expect(screen.store.read().subject.name).toBe("after"));
+	} finally {
+		const { update } = createClick(IDS.field);
+		submission.resolve({
+			isFromMessage: () => true,
+			fields: { fields: new Map([["value", {}]]), getTextInputValue: () => "submitted" },
+			message: { attachments: noAttachments() },
+			update,
+		});
+		await Promise.all([reset, pendingModal]);
+	}
+	expect(screen.store.read().subject.name).toBe("after/submitted");
+});
 
 describe("mountSettingsEditor: onWritten's failure after a successful write", () => {
 	/**

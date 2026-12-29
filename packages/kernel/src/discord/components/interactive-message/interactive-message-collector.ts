@@ -5,7 +5,10 @@ import type {
 	ChatInputCommandInteraction,
 	CollectedMessageInteraction,
 } from "discord.js";
-import { createKeyedQueue } from "@/concurrency/keyed-queue";
+import {
+	COMMIT_INTERACTIVE_MESSAGE,
+	type InteractiveMessageCommit,
+} from "@/discord/components/interactive-message/commit-interactive-message";
 import type { StateStore } from "@/discord/components/interactive-message/state-store";
 import type { Button, ComponentContext } from "@/discord/interaction/button";
 import { renderStatefulView } from "@/discord/view/render-stateful-view";
@@ -109,44 +112,71 @@ export function mountInteractiveMessageCollector<S>(
 ): InteractiveMessageHandle {
 	const { interaction, response, buttons, store, ownerId, idleMs, logger } = deps;
 	const selects = deps.selects ?? [];
-	const queue = createKeyedQueue();
-
-	/** The layout of the last render sent, which the next one may not leave V2 from. */
+	let pending: Promise<void> | undefined;
+	let closed = false;
+	let stoppedByCaller = false;
 	let previous = deps.layout;
-	/**
-	 * The attachments of the message as last seen on a collected interaction:
-	 * what the ended render checks its `file` nodes against.
-	 */
-	let lastAttachments: readonly Attachment[] = [...response.attachments.values()];
+	let lastAttachments: readonly Attachment[] | undefined = [...response.attachments.values()];
 
-	async function renderOnto(params: {
-		collected: CollectedMessageInteraction;
-		next: S;
-	}): Promise<void> {
-		const { collected, next } = params;
-		const view = deps.view.render(next);
-		const attachments = [...collected.message.attachments.values()];
-		const rendered = renderStatefulView(view, next, { attachments, previous });
-		await collected.update(rendered);
-		previous = viewLayout(view);
-		lastAttachments = attachments;
-		store.write(next);
+	function enqueue(task: () => Promise<void>): Promise<void> {
+		const result = (pending ?? Promise.resolve()).then(task);
+		const settled = result.then(
+			() => undefined,
+			() => undefined,
+		);
+		pending = settled;
+		void settled.then(() => {
+			if (pending === settled) {
+				pending = undefined;
+			}
+		});
+		return result;
 	}
 
-	function createClickContext(clicked: ButtonInteraction): ComponentContext<S> {
+	async function readAttachments(): Promise<readonly Attachment[]> {
+		lastAttachments ??= [...(await interaction.fetchReply()).attachments.values()];
+		return lastAttachments;
+	}
+
+	const commit: InteractiveMessageCommit<S>[typeof COMMIT_INTERACTIVE_MESSAGE] = (params) => {
+		if (closed) {
+			return Promise.resolve();
+		}
+		return enqueue(async () => {
+			const next = await params.next(store.read());
+			const view = deps.view.render(next);
+			const rendered = renderStatefulView(view, next, {
+				attachments: await readAttachments(),
+				previous,
+			});
+			const updated = await params.interaction.update({ ...rendered, withResponse: true });
+			const attachments = updated.resource?.message?.attachments;
+			lastAttachments = attachments === undefined ? undefined : [...attachments.values()];
+			previous = viewLayout(view);
+			store.write(next);
+		});
+	};
+
+	function createClickContext(
+		clicked: ButtonInteraction,
+	): ComponentContext<S> & InteractiveMessageCommit<S> {
 		return {
 			interaction: clicked,
 			state: store.read(),
-			update: (next) => renderOnto({ collected: clicked, next }),
+			update: (next) => commit({ interaction: clicked, next: () => next }),
+			[COMMIT_INTERACTIVE_MESSAGE]: commit,
 		};
 	}
 
-	function createPickContext(picked: AnySelectMenuInteraction): SelectComponentContext<S> {
+	function createPickContext(
+		picked: AnySelectMenuInteraction,
+	): SelectComponentContext<S> & InteractiveMessageCommit<S> {
 		return {
 			interaction: picked,
 			values: picked.values,
 			state: store.read(),
-			update: (next) => renderOnto({ collected: picked, next }),
+			update: (next) => commit({ interaction: picked, next: () => next }),
+			[COMMIT_INTERACTIVE_MESSAGE]: commit,
 		};
 	}
 
@@ -164,8 +194,14 @@ export function mountInteractiveMessageCollector<S>(
 
 	async function handleCollected(collected: CollectedMessageInteraction): Promise<void> {
 		try {
-			// Each handler reads the state and layout left by the last successful edit.
-			await queue.run(response.id, () => route(collected));
+			// Start from the latest committed state. A handler can then wait for a modal
+			// without occupying the queue, which is reserved for commits and closing.
+			for (; pending !== undefined && !closed; ) {
+				await pending;
+			}
+			if (!closed) {
+				await route(collected);
+			}
 		} catch (error) {
 			// At `error`, and with everything the throw carried: whatever lands here
 			// left the click unanswered — Discord tells the administrator the
@@ -184,7 +220,7 @@ export function mountInteractiveMessageCollector<S>(
 	 * no files, so neutralising the controls leaves the message's attachments
 	 * exactly where they are.
 	 */
-	function endedRender() {
+	async function endedRender() {
 		const state = store.read();
 		const {
 			files: _files,
@@ -192,42 +228,35 @@ export function mountInteractiveMessageCollector<S>(
 			...ended
 		} = renderStatefulView(deps.view.render(state), state, {
 			disabled: true,
-			attachments: lastAttachments,
+			attachments: await readAttachments(),
 			previous,
 		});
 		return ended;
 	}
 
-	function disableOnEnd(): void {
-		// The message outlives the collector, so leave the controls visibly inert
-		// instead of letting clicks fail silently.
-		queue
-			.run(response.id, () => interaction.editReply(endedRender()))
-			.catch((error) => {
-				logger.warn(
-					{ err: describeError(error) },
-					"Failed to disable interactive message controls",
-				);
-			});
-	}
-
-	/**
-	 * A caller that stops the message itself has already rendered the final state,
-	 * so the disabling edit would be at best redundant and at worst aimed at
-	 * something that is gone. `onEnd` still runs: it answers "the message is over",
-	 * not "the message timed out".
-	 */
-	let stoppedByCaller = false;
-
 	async function handleEnd(): Promise<void> {
-		if (!stoppedByCaller) {
-			disableOnEnd();
+		if (closed) {
+			return;
 		}
-		try {
-			await deps.onEnd?.();
-		} catch (error) {
-			logger.warn({ err: describeError(error) }, "Failed to close interactive message");
-		}
+		closed = true;
+		const disableControls = !stoppedByCaller;
+		await enqueue(async () => {
+			if (disableControls) {
+				try {
+					await interaction.editReply(await endedRender());
+				} catch (error) {
+					logger.warn(
+						{ err: describeError(error) },
+						"Failed to disable interactive message controls",
+					);
+				}
+			}
+			try {
+				await deps.onEnd?.();
+			} catch (error) {
+				logger.warn({ err: describeError(error) }, "Failed to close interactive message");
+			}
+		});
 	}
 
 	// No `componentType`: the collector takes every message component the view

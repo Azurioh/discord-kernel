@@ -1,4 +1,5 @@
 import {
+	type Attachment,
 	Collection,
 	ComponentType,
 	EmbedBuilder,
@@ -16,6 +17,7 @@ import {
 import type { RenderedMessage } from "@/discord/view/render-view";
 import { ViewLayoutSwitchError } from "@/discord/view/view-errors";
 import type { Logger } from "@/logger";
+import { createDeferred } from "../../support/deferred";
 import { createFakeLogger } from "../../support/fake-logger";
 import { type ComponentJson, messageComponents } from "../../support/view-parts";
 
@@ -41,6 +43,7 @@ function createFetcher(pageCount = PAGE_COUNT): (page: number) => Promise<Persis
 function createButtonClick(
 	clickedId: string,
 	flags = new MessageFlagsBitField(),
+	attachments = new Collection<string, Attachment>(),
 ): {
 	interaction: RoutableInteraction;
 	deferUpdate: ReturnType<typeof vi.fn>;
@@ -57,7 +60,7 @@ function createButtonClick(
 		editReply,
 		// A clicked button always carries the message it sits on, which is what
 		// the edit reads to work out which attachments to keep.
-		message: { attachments: new Collection(), flags },
+		message: { id: "message", attachments, flags },
 	} as unknown as RoutableInteraction;
 	return { interaction, deferUpdate, editReply };
 }
@@ -178,6 +181,21 @@ describe("createPersistentPaginator click handling", () => {
 		);
 		const payload = editReply.mock.lastCall?.[0];
 		expect(buttonIds(messageComponents(payload))).toEqual(["reminders:page:1", "reminders:page:3"]);
+	});
+
+	it("clears old content when a V1 page only has an embed", async () => {
+		const paginator = createPersistentPaginator({
+			customId: CUSTOM_ID,
+			fetchPage: createFetcher(),
+		});
+		const { interaction, editReply } = createButtonClick(encodePaginatorPage(CUSTOM_ID, 2));
+
+		expect(await paginator.render()).not.toHaveProperty("content");
+		await paginator.handler.handle(interaction, createRuntime());
+
+		expect(editReply).toHaveBeenCalledWith(
+			expect.objectContaining({ content: "", embeds: [expect.anything()] }),
+		);
 	});
 
 	it("acknowledges a V1 click before reading the page source", async () => {
@@ -313,6 +331,32 @@ describe("createPersistentPaginator with Components V2 pages", () => {
 		);
 	});
 
+	it("rejects a slower V1 page after an overlapping click upgrades the message to V2", async () => {
+		const slower = createDeferred<PersistentPage>();
+		const faster = createDeferred<PersistentPage>();
+		const edited = createDeferred<void>();
+		const fetchPage = vi.fn((page: number) => (page === 1 ? slower.promise : faster.promise));
+		const paginator = createPersistentPaginator({ customId: CUSTOM_ID, fetchPage });
+		const v1Click = createButtonClick(encodePaginatorPage(CUSTOM_ID, 1));
+		const v2Click = createButtonClick(encodePaginatorPage(CUSTOM_ID, 3));
+		v2Click.editReply.mockReturnValueOnce(edited.promise);
+
+		const v1 = paginator.handler.handle(v1Click.interaction, createRuntime());
+		const v2 = paginator.handler.handle(v2Click.interaction, createRuntime());
+		await vi.waitFor(() => expect(fetchPage).toHaveBeenCalledTimes(2));
+		faster.resolve({
+			view: { components: [{ type: "text", content: "Page 3" }] },
+			pageCount: PAGE_COUNT,
+		});
+		await vi.waitFor(() => expect(v2Click.editReply).toHaveBeenCalledOnce());
+		slower.resolve({ view: { content: "Page 1" }, pageCount: PAGE_COUNT });
+		edited.resolve(undefined);
+		await v2;
+
+		await expect(v1).rejects.toThrow(ViewLayoutSwitchError);
+		expect(v1Click.editReply).not.toHaveBeenCalled();
+	});
+
 	it("refuses a V1 page over an existing V2 message without acknowledging the click", async () => {
 		const paginator = createPersistentPaginator({
 			customId: CUSTOM_ID,
@@ -328,6 +372,31 @@ describe("createPersistentPaginator with Components V2 pages", () => {
 		);
 		expect(deferUpdate).not.toHaveBeenCalled();
 		expect(editReply).not.toHaveBeenCalled();
+	});
+
+	it("retains a referenced file already attached to the V2 message", async () => {
+		const file = { id: "file", name: "a.txt" } as Attachment;
+		const paginator = createPersistentPaginator({
+			customId: CUSTOM_ID,
+			fetchPage: async () => ({
+				view: { components: [{ type: "file", name: file.name }] },
+				pageCount: 1,
+			}),
+		});
+		const { interaction, editReply } = createButtonClick(
+			encodePaginatorPage(CUSTOM_ID, 1),
+			new MessageFlagsBitField(MessageFlags.IsComponentsV2),
+			new Collection([[file.id, file]]),
+		);
+
+		await paginator.handler.handle(interaction, createRuntime());
+
+		const message = editReply.mock.lastCall?.[0];
+		expect(messageComponents(message)).toEqual([
+			expect.objectContaining({ type: ComponentType.File, file: { url: "attachment://a.txt" } }),
+		]);
+		expect(message).not.toHaveProperty("files");
+		expect(message).not.toHaveProperty("attachments");
 	});
 
 	it("reads and validates the V2 page before acknowledging the click", async () => {
