@@ -44,7 +44,7 @@ describe("createSandbox", () => {
 		expect(registeredCommands(spy)).toEqual(
 			expect.arrayContaining([
 				{ names: ["ping", "roll", "pages"], moduleName: "basics", gated: true },
-				{ names: ["config", "demo-log"], moduleName: "demo", gated: true },
+				{ names: ["config", "demo-log", "view-demo"], moduleName: "demo", gated: true },
 			]),
 		);
 	});
@@ -90,7 +90,7 @@ describe("createSandbox", () => {
 			clientId: CONFIG.clientId,
 			rest,
 		});
-		expect(count).toBe(6);
+		expect(count).toBe(7);
 		expect(rest.requests).toEqual([
 			{ route: "/applications/client/commands", body: [] },
 			{
@@ -102,6 +102,7 @@ describe("createSandbox", () => {
 					expect.objectContaining({ name: "pages" }),
 					expect.objectContaining({ name: "config" }),
 					expect.objectContaining({ name: "demo-log" }),
+					expect.objectContaining({ name: "view-demo" }),
 				]),
 			},
 		]);

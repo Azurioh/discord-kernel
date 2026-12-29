@@ -11,6 +11,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import { PAGINATOR_CATALOG } from "@/components/paginator/i18n/paginator.catalog";
 import { showPaginator } from "@/components/paginator/paginator.component";
+import { createPaginatorRender } from "@/components/paginator/paginator.view";
 import { createPinoLogger } from "@/shared/logging/pino-logger";
 
 const logger = createPinoLogger("test", { write: () => undefined });
@@ -49,7 +50,11 @@ describe("showPaginator", () => {
 	it("lays out the first page as the app's embed: title, one item per line, translated footer", async () => {
 		const { ctx, editReply } = createFrenchContext();
 
-		await showPaginator(ctx, { title: "Liste", items: items(12), logger });
+		await showPaginator(ctx, {
+			items: items(12),
+			logger,
+			render: createPaginatorRender("Liste", ctx.t),
+		});
 
 		const embed = editReply.mock.calls[0]?.[0].embeds[0]?.toJSON();
 		expect(embed?.title).toBe("Liste");
@@ -60,7 +65,11 @@ describe("showPaginator", () => {
 	it("labels the navigation buttons in the member's language and starts on the first page", async () => {
 		const { ctx, editReply, response } = createFrenchContext();
 
-		await showPaginator(ctx, { title: "Liste", items: items(12), logger });
+		await showPaginator(ctx, {
+			items: items(12),
+			logger,
+			render: createPaginatorRender("Liste", ctx.t),
+		});
 
 		const buttons = editReply.mock.calls[0]?.[0].components[0]?.toJSON().components;
 		expect(buttons).toEqual([
@@ -73,7 +82,11 @@ describe("showPaginator", () => {
 	it("shows a single page without buttons nor collector", async () => {
 		const { ctx, editReply, response } = createFrenchContext();
 
-		await showPaginator(ctx, { title: "Liste", items: items(3), logger });
+		await showPaginator(ctx, {
+			items: items(3),
+			logger,
+			render: createPaginatorRender("Liste", ctx.t),
+		});
 
 		expect(editReply.mock.calls[0]?.[0].components).toEqual([]);
 		expect(response.createMessageComponentCollector).not.toHaveBeenCalled();
