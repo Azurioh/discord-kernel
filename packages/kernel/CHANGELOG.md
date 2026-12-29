@@ -22,7 +22,7 @@
   | `CardSelectMenu` | `@azurioh/discord-kernel/discord/ui/card` | `AnySelectMenu` at `@azurioh/discord-kernel/discord/interaction/select-menu` |
   | `InteractiveMessagePayload` | `@azurioh/discord-kernel/discord/components/interactive-message/interactive-message-payload` (subpath removed), `…/interactive-message`, `…/interactive-message/index` | `View` at `@azurioh/discord-kernel/discord/view/view`, also re-exported by both interactive-message entry points. For V1, drop `layout` and replace builder `components` with `rows` of `buttons` or `select` nodes. For V2, put the `container` and any former `controls` as sibling nodes in `components` |
   | `DisabledInteractiveMessageComponents` | `@azurioh/discord-kernel/discord/components/interactive-message/interactive-message-collector`, `…/interactive-message`, `…/interactive-message/index` | remove the type and the `disabledControls` callback. The collector disables controls on idle. For a custom ended render, pass `disabled: true` to `renderView` |
-  | `toMessageEditOptions(payload, attachments, state)` | `@azurioh/discord-kernel/discord/components/interactive-message/message-edit-options` (subpath removed), `…/interactive-message`, `…/interactive-message/index` | `renderView(view, { attachments, previous })` at `@azurioh/discord-kernel/discord/view/render-view`. Include `state` for a stateful view. Use `messageViewLayout(message.flags)` from the same subpath to supply `previous` |
+  | `toMessageEditOptions(payload, attachments, state)` | `@azurioh/discord-kernel/discord/components/interactive-message/message-edit-options` (subpath removed), `…/interactive-message`, `…/interactive-message/index` | `renderView(view, { attachments, previous })` at `@azurioh/discord-kernel/discord/view/render-view`. Keep `previous` for layout checks and include `state` for a stateful view. See the edit examples below |
   | `PaginatorPayload` | `@azurioh/discord-kernel/discord/components/paginator/paginator-view` | `View<PageState>` at `@azurioh/discord-kernel/discord/view/view`, also re-exported by `…/paginator` |
   | `InteractiveView<S>` (`render → InteractiveMessagePayload<S>`, `disabledControls(state)`) | `@azurioh/discord-kernel/discord/components/interactive-message/interactive-message-collector` | same import; `render(state)` returns a `View<S>`; drop `disabledControls` |
   | `InteractiveMessageCollectorDeps<S>` | `@azurioh/discord-kernel/discord/components/interactive-message/interactive-message-collector` | same import; supply the required `layout` (`"v1"` or `"v2"`) of the message already sent. Use `viewLayout(view)` at `@azurioh/discord-kernel/discord/view/view-layout` if you have the original view |
@@ -30,9 +30,54 @@
   | `PersistentPage` (`{ embed; pageCount }`) | `@azurioh/discord-kernel/discord/components/persistent-paginator` | same import; `{ view; pageCount }`: rewrite `embed` as `view: { embeds: [embed] }` |
   | `PersistentPaginator.render(page)` (resolved to `PaginatorPayload`) | `@azurioh/discord-kernel/discord/components/persistent-paginator` | same import; resolves to the rendered message (`RenderedMessage`), ready for `reply` or `editReply` |
   | `SettingsEditorCardChrome.preview` / `extraBlocks` (returned `CardBlock`s) | `@azurioh/discord-kernel/discord/components/settings-editor/settings-editor.view` | same import; return container children (`ContainerChild`), per the table below |
-  | `SettingsEditorEmbedsChrome.extraRows` (returned `ActionRowBuilder`s) | `@azurioh/discord-kernel/discord/components/settings-editor/settings-editor.view` | same import; returns `buttons` / `select` row nodes (`ViewRow`) |
+  | `SettingsEditorEmbedsChrome.extraRows` (returned `ActionRowBuilder`s) | `@azurioh/discord-kernel/discord/components/settings-editor/settings-editor.view` | same import; returns `buttons` / `select` row nodes (`ViewRow`). `disabled` is true only during reset confirmation. On idle the collector disables the returned controls, so rows previously hidden by the callback can stay visible |
   | `SettingsEditorRow` (an `ActionRowBuilder`) | `@azurioh/discord-kernel/discord/components/settings-editor/settings-editor.view` | same import; `SettingsEditorRow<S, A>` is a row node typed to the editor state |
   | `createCardEditorView` | `@azurioh/discord-kernel/discord/components/settings-editor/settings-editor-card.view` | same import; update the card chrome callbacks as above. The returned `InteractiveView` renders a `View` with a `container` node |
+
+  ### Editing an existing message
+
+  When editing V1 with `previous: "v1"`, omitted `content` clears the message's
+  text. The 2.x helper left that text alone. To preserve it while changing
+  embeds or controls, copy the existing text into the V1 view.
+
+  ```ts
+  import type { Message } from "discord.js"
+  import { messageViewLayout, renderView } from "@azurioh/discord-kernel/discord/view/render-view"
+  import type { V1View } from "@azurioh/discord-kernel/discord/view/view"
+
+  function renderV1Edit(message: Message, view: V1View) {
+    return renderView({ ...view, content: message.content }, {
+      attachments: [...message.attachments.values()],
+      previous: messageViewLayout(message.flags),
+    })
+  }
+  ```
+
+  Keep passing the previous layout for V2 edits too. A V1 → V2 upgrade clears
+  the old text and embeds. Put any text you want to keep into a V2 `text` node.
+
+  For a helper generic over `S`, take `RenderOptions<S>` as an argument so
+  TypeScript can check the required state at the call site. Narrow `ephemeral`
+  to `false` or leave it out so the result can be used for an edit.
+
+  ```ts
+  import {
+    renderView,
+    type RenderOptions,
+    type RenderedMessage,
+  } from "@azurioh/discord-kernel/discord/view/render-view"
+  import type { View } from "@azurioh/discord-kernel/discord/view/view"
+
+  function renderEdit<S>(
+    view: View<S>,
+    options: RenderOptions<S> & { ephemeral?: false },
+  ): RenderedMessage {
+    return renderView<S>(view, options)
+  }
+  ```
+
+  Build the options where the state type is concrete, for example
+  `renderEdit<PageState>(view, { state, attachments, previous })`.
 
   ### Card block → container child
 
@@ -50,10 +95,21 @@
 
   Build `entryText` with `` [`**${title}**`, ...(lines ?? [])].join("\n") ``.
 
-  The idle edit preserves attachments on an interactive message, paginator or
-  settings screen. `renderView` throws `ViewLimitError` when the initial view
-  or a later view exceeds a Discord limit. The collector logs failed updates
-  and idle edits.
+  On idle, the collector calls `render` again with the last successfully
+  delivered state and edits the full view with controls disabled. The edit
+  leaves attachments in place. Make `render` safe to repeat and account for
+  any dynamic previews that may change. The collector awaits the edit attempt
+  before calling `onEnd`.
+
+  For custom final output, retain the interactive handle. On your own timeout,
+  before the collector's idle timeout, call `stop()` and edit the message
+  explicitly. `stop()` skips the built-in edit and still triggers `onEnd`.
+  Coordinate the custom edit with any cleanup in `onEnd`.
+
+  `renderView` throws `ViewLimitError` for the limits checked by `validateView`,
+  such as row counts and total V2 text length. Builders and Discord delivery
+  may reject other constraints, such as V1 message content length. The
+  collector logs failed updates and idle edits.
 
   Persistent paginator clicks in both layouts acknowledge immediately before
   fetching. A page that fails validation leaves the message unchanged.
@@ -74,9 +130,9 @@
   | `Context.reply(embed)` | `@azurioh/discord-kernel/discord/command/context` | same import; `reply(view)`: rewrite `ctx.reply(embed)` as `ctx.reply({ embeds: [embed] })` |
 
   Also note: guard denials, the unknown-subcommand answer and component denials
-  now go through `sendView` like every other kernel reply, so a failed delivery is
-  logged instead of rejecting, and a view over a Discord limit throws
-  `ViewLimitError` before anything is sent.
+  now go through `sendView` like every other kernel reply. A failed delivery is
+  logged. A limit violation caught by `validateView` throws `ViewLimitError`
+  before delivery, and later builder failures also propagate from rendering.
 
 ### Minor Changes
 
