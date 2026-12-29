@@ -1,4 +1,4 @@
-import { type ChatInputCommandInteraction, MessageFlags } from "discord.js";
+import type { ChatInputCommandInteraction } from "discord.js";
 import {
 	COLLECTOR_IDLE_MS,
 	type InteractiveMessageHandle,
@@ -6,12 +6,13 @@ import {
 	type InteractiveView,
 	mountInteractiveMessageCollector,
 } from "@/discord/components/interactive-message/interactive-message-collector";
-import { toMessageEditOptions } from "@/discord/components/interactive-message/message-edit-options";
 import {
 	createStateStore,
 	type StateStore,
 } from "@/discord/components/interactive-message/state-store";
 import type { Button } from "@/discord/interaction/button";
+import { renderStatefulView } from "@/discord/view/render-stateful-view";
+import { viewLayout } from "@/discord/view/view-layout";
 import type { Logger } from "@/logger";
 
 export interface InteractiveMessageOptions<S> {
@@ -44,16 +45,10 @@ export async function mountInteractiveMessage<S>(
 	const store = createStateStore(options.initialState);
 	const initial = options.view.render(store.read());
 	// A deferred reply carries no attachment yet, so every file the first render
-	// states is uploaded — there is nothing up there that could be kept instead.
-	const editOptions = toMessageEditOptions(initial, [], store.read());
+	// states is uploaded. `renderView` sets the Components V2 flag for a V2 view:
+	// the first send is where Discord takes it.
 	const response = await interaction.editReply(
-		// `IS_COMPONENTS_V2` is set on the *first* send only, never again: Discord
-		// treats it as irreversible on a message — an edit can never clear it —
-		// so posing it here and only here is what keeps a later re-render from
-		// trying to flip a flag Discord would refuse to change.
-		initial.layout === "card"
-			? { ...editOptions, flags: MessageFlags.IsComponentsV2 }
-			: editOptions,
+		renderStatefulView(initial, store.read(), { attachments: [] }),
 	);
 
 	const handle = mountInteractiveMessageCollector({
@@ -62,6 +57,7 @@ export async function mountInteractiveMessage<S>(
 		buttons: options.buttons,
 		selects: options.selects,
 		view: options.view,
+		layout: viewLayout(initial),
 		store,
 		ownerId: options.ownerId,
 		...(options.onEnd === undefined ? {} : { onEnd: options.onEnd }),

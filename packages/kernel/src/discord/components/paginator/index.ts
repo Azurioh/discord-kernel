@@ -15,3 +15,4 @@ export {
 } from "@/discord/components/paginator/page-state";
 export type { PaginatorLabels } from "@/discord/components/paginator/paginator-buttons";
 export type { PaginatorRender } from "@/discord/components/paginator/paginator-view";
+export type { View } from "@/discord/view/view";

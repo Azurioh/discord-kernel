@@ -1,4 +1,4 @@
-import { Collection, EmbedBuilder } from "discord.js";
+import { Collection, ComponentType, EmbedBuilder, MessageFlags } from "discord.js";
 import { describe, expect, it, vi } from "vitest";
 import {
 	COLLECTOR_IDLE_MS,
@@ -9,7 +9,12 @@ import {
 } from "@/discord/components/interactive-message/interactive-message-collector";
 import { createStateStore } from "@/discord/components/interactive-message/state-store";
 import { type Button, createButton } from "@/discord/interaction/button";
-import { createFakeLogger } from "../../support/fake-logger";
+import { createStringSelect } from "@/discord/interaction/select-menu";
+import type { RenderedMessage } from "@/discord/view/render-view";
+import { ViewLayoutSwitchError } from "@/discord/view/view-errors";
+import type { ViewLayout } from "@/discord/view/view-layout";
+import { createDeferred } from "../../../support/deferred";
+import { createFakeLogger } from "../../../support/fake-logger";
 
 const OWNER_ID = "owner-1";
 const OTHER_ID = "intruder-9";
@@ -22,10 +27,68 @@ function createView(): InteractiveView<Counter> {
 	return {
 		render: (state) => ({
 			embeds: [new EmbedBuilder().setTitle(`Value ${state.value}`)],
-			components: [],
 		}),
-		disabledControls: () => ({ components: [] }),
 	};
+}
+
+/** A control both layouts render: in a V1 row, or in a V2 `buttons` node and a section. */
+const INCREMENT = createButton<Counter>({
+	id: "increment",
+	label: "+1",
+	onClick: (ctx) => ctx.update({ value: ctx.state.value + 1 }),
+});
+
+const PICK = createStringSelect({ id: "pick", options: [{ label: "One", value: "1" }] });
+
+/** A V1 view carrying a row of controls. */
+function v1Controls(): InteractiveView<Counter> {
+	return {
+		render: (state) => ({
+			embeds: [new EmbedBuilder().setTitle(`Value ${state.value}`)],
+			rows: [
+				{ type: "buttons", buttons: [INCREMENT] },
+				{ type: "select", menu: PICK },
+			],
+		}),
+	};
+}
+
+/** A V2 view carrying its controls inside and beside a container. */
+function v2Controls(): InteractiveView<Counter> {
+	return {
+		render: (state) => ({
+			components: [
+				{
+					type: "container",
+					children: [
+						{
+							type: "section",
+							texts: [`Value ${state.value}`],
+							accessory: { button: INCREMENT },
+						},
+					],
+				},
+				{ type: "buttons", buttons: [INCREMENT] },
+				{ type: "select", menu: PICK },
+			],
+		}),
+	};
+}
+
+/** A view whose layout follows the state: `v2` while the value is 0, `v1` after. */
+function switchingView(from: ViewLayout): InteractiveView<Counter> {
+	const first = from === "v2" ? v2Controls() : v1Controls();
+	const then = from === "v2" ? v1Controls() : v2Controls();
+	return { render: (state) => (state.value === 0 ? first : then).render(state) };
+}
+
+/** Every `disabled` the rendered components carry, nested ones included. */
+function disabledOf(message: RenderedMessage): boolean[] {
+	return (
+		JSON.stringify(message.components.map((component) => component.toJSON()))
+			.match(/"disabled":(true|false)/g)
+			?.map((match) => match.endsWith("true")) ?? []
+	);
 }
 
 /**
@@ -74,6 +137,7 @@ function mount(
 	initial: Counter = { value: 0 },
 	selects: InteractiveSelect<Counter>[] = [],
 	onEnd?: () => Promise<void> | void,
+	rendering: { view?: InteractiveView<Counter>; layout?: ViewLayout } = {},
 ) {
 	const handlers = new Map<string, (arg: unknown) => unknown>();
 	const collectorOptions: { idle?: number; filter?: (clicked: unknown) => boolean } = {};
@@ -99,19 +163,21 @@ function mount(
 	const editReply = vi.fn(async () => undefined);
 	const logger = createFakeLogger();
 	const store = createStateStore(initial);
-	const view = createView();
+	const view = rendering.view ?? createView();
 
 	const stopped: string[] = [];
 	const handle = mountInteractiveMessageCollector({
 		interaction: { editReply } as unknown as Parameters<
 			typeof mountInteractiveMessageCollector<Counter>
 		>[0]["interaction"],
-		response: { createMessageComponentCollector } as unknown as Parameters<
-			typeof mountInteractiveMessageCollector<Counter>
-		>[0]["response"],
+		response: {
+			attachments: new Collection(),
+			createMessageComponentCollector,
+		} as unknown as Parameters<typeof mountInteractiveMessageCollector<Counter>>[0]["response"],
 		buttons,
 		selects,
 		view,
+		layout: rendering.layout ?? "v1",
 		store,
 		ownerId: OWNER_ID,
 		idleMs: COLLECTOR_IDLE_MS,
@@ -191,12 +257,137 @@ describe("mountInteractiveMessageCollector", () => {
 		expect(click.update).toHaveBeenCalledTimes(1);
 	});
 
-	it("leaves the controls visibly inert once the collector ends", () => {
-		const { end, editReply, view, store } = mount([]);
+	it.each([
+		["V1", v1Controls(), "v1", 2],
+		["V2", v2Controls(), "v2", 3],
+	] as const)(
+		"leaves every %s control visibly inert once the collector ends",
+		async (_layout, view, layout, controls) => {
+			const { end, editReply } = mount([INCREMENT], { value: 0 }, [], undefined, { view, layout });
+
+			end();
+
+			await vi.waitFor(() => expect(editReply).toHaveBeenCalledTimes(1));
+			const ended = (editReply.mock.calls as unknown as [RenderedMessage][])[0]?.[0];
+			if (ended === undefined) {
+				throw new Error("expected the ended render to be sent");
+			}
+			const flags = disabledOf(ended);
+			expect(flags).toHaveLength(controls);
+			expect(flags.every(Boolean)).toBe(true);
+			// Neutralising the controls leaves the message's attachments alone.
+			expect(ended).not.toHaveProperty("files");
+			expect(ended).not.toHaveProperty("attachments");
+		},
+	);
+
+	it("keeps a V2 message flagged on its ended render", async () => {
+		const { end, editReply } = mount([INCREMENT], { value: 0 }, [], undefined, {
+			view: v2Controls(),
+			layout: "v2",
+		});
 
 		end();
 
-		expect(editReply).toHaveBeenCalledWith(view.disabledControls(store.read()));
+		await vi.waitFor(() =>
+			expect(editReply).toHaveBeenCalledWith(
+				expect.objectContaining({ flags: [MessageFlags.IsComponentsV2] }),
+			),
+		);
+	});
+
+	it("refuses an update going from V2 back to V1, sending nothing", async () => {
+		const { collect, store, logger } = mount([INCREMENT], { value: 0 }, [], undefined, {
+			view: switchingView("v2"),
+			layout: "v2",
+		});
+		const click = createClick("increment");
+
+		await collect(click.interaction);
+
+		expect(click.update).not.toHaveBeenCalled();
+		expect(store.read()).toEqual({ value: 0 });
+		expect(logger.error).toHaveBeenCalledWith(
+			expect.objectContaining({
+				err: expect.objectContaining({ name: ViewLayoutSwitchError.name }),
+			}),
+			"Failed to update interactive message",
+		);
+	});
+
+	it("sends an update going from V1 to V2 with the V2 flag", async () => {
+		const { collect } = mount([INCREMENT], { value: 0 }, [], undefined, {
+			view: switchingView("v1"),
+			layout: "v1",
+		});
+		const click = createClick("increment");
+
+		await collect(click.interaction);
+
+		expect(click.update).toHaveBeenCalledTimes(1);
+		const sent = (click.update.mock.calls as unknown as [RenderedMessage][])[0]?.[0];
+		expect(sent).toMatchObject({ content: "", embeds: [], flags: [MessageFlags.IsComponentsV2] });
+		expect(sent?.components.map((component) => component.toJSON().type)).toEqual([
+			ComponentType.Container,
+			ComponentType.ActionRow,
+			ComponentType.ActionRow,
+		]);
+	});
+
+	it("retains the V1 state and layout when Discord rejects a V2 update", async () => {
+		const reset = createButton<Counter>({
+			id: "reset",
+			label: "Reset",
+			onClick: (ctx) => ctx.update({ value: 0 }),
+		});
+		const { collect, store } = mount([INCREMENT, reset], { value: 0 }, [], undefined, {
+			view: switchingView("v1"),
+			layout: "v1",
+		});
+		const failed = createClick("increment");
+		failed.update.mockRejectedValueOnce(new Error("Update failed"));
+
+		await collect(failed.interaction);
+
+		expect(store.read()).toEqual({ value: 0 });
+		const retry = createClick("reset");
+		await collect(retry.interaction);
+		expect(retry.update).toHaveBeenCalledTimes(1);
+	});
+
+	it("routes overlapping clicks against the last successful state", async () => {
+		const { collect, store } = mount([INCREMENT]);
+		const release = createDeferred<undefined>();
+		const first = createClick("increment");
+		first.update.mockReturnValueOnce(release.promise);
+		const second = createClick("increment");
+
+		const firstHandled = collect(first.interaction);
+		await vi.waitFor(() => expect(first.update).toHaveBeenCalledOnce());
+		const secondHandled = collect(second.interaction);
+		release.resolve(undefined);
+		await Promise.all([firstHandled, secondHandled]);
+
+		expect(store.read()).toEqual({ value: 2 });
+	});
+
+	it("refuses V1 after a V1 → V2 update, following the layout from render to render", async () => {
+		const toggle = createButton<Counter>({
+			id: "toggle",
+			label: "Toggle",
+			onClick: (ctx) => ctx.update({ value: ctx.state.value === 0 ? 1 : 0 }),
+		});
+		const { collect, logger } = mount([toggle], { value: 0 }, [], undefined, {
+			view: switchingView("v1"),
+			layout: "v1",
+		});
+
+		await collect(createClick("toggle").interaction);
+		const back = createClick("toggle");
+		await collect(back.interaction);
+
+		expect(back.update).not.toHaveBeenCalled();
+		expect(logger.error).toHaveBeenCalledTimes(1);
 	});
 
 	it("stops without neutralising controls the caller already replaced", () => {

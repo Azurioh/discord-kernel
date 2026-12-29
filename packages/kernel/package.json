@@ -207,14 +207,6 @@
 			"types": "./dist/discord/components/interactive-message/interactive-message-collector.d.ts",
 			"default": "./dist/discord/components/interactive-message/interactive-message-collector.js"
 		},
-		"./discord/components/interactive-message/interactive-message-payload": {
-			"types": "./dist/discord/components/interactive-message/interactive-message-payload.d.ts",
-			"default": "./dist/discord/components/interactive-message/interactive-message-payload.js"
-		},
-		"./discord/components/interactive-message/message-edit-options": {
-			"types": "./dist/discord/components/interactive-message/message-edit-options.d.ts",
-			"default": "./dist/discord/components/interactive-message/message-edit-options.js"
-		},
 		"./discord/components/interactive-message/mount-interactive-message": {
 			"types": "./dist/discord/components/interactive-message/mount-interactive-message.d.ts",
 			"default": "./dist/discord/components/interactive-message/mount-interactive-message.js"
@@ -371,10 +363,6 @@
 			"types": "./dist/discord/settings/require-configured.d.ts",
 			"default": "./dist/discord/settings/require-configured.js"
 		},
-		"./discord/ui/card": {
-			"types": "./dist/discord/ui/card.d.ts",
-			"default": "./dist/discord/ui/card.js"
-		},
 		"./discord/ui/color-aliases": {
 			"types": "./dist/discord/ui/color-aliases.d.ts",
 			"default": "./dist/discord/ui/color-aliases.js"
@@ -410,6 +398,10 @@
 		"./discord/view/view-errors": {
 			"types": "./dist/discord/view/view-errors.d.ts",
 			"default": "./dist/discord/view/view-errors.js"
+		},
+		"./discord/view/view-layout": {
+			"types": "./dist/discord/view/view-layout.d.ts",
+			"default": "./dist/discord/view/view-layout.js"
 		},
 		"./discord/view/view-limits": {
 			"types": "./dist/discord/view/view-limits.d.ts",

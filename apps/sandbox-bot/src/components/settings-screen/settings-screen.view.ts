@@ -14,7 +14,7 @@ export function settingsScreenChrome(
 	return {
 		layout: "card",
 		titleKey,
-		preview: () => [{ kind: "text", content: intro }],
+		preview: () => [{ type: "text", content: intro }],
 		filesOf: () => [],
 	};
 }

@@ -9,7 +9,6 @@ import type {
 	InteractiveSelect,
 	InteractiveView,
 } from "@/discord/components/interactive-message/interactive-message-collector";
-import { toMessageEditOptions } from "@/discord/components/interactive-message/message-edit-options";
 import { mountInteractiveMessage } from "@/discord/components/interactive-message/mount-interactive-message";
 import type { StateStore } from "@/discord/components/interactive-message/state-store";
 import {
@@ -50,6 +49,7 @@ import {
 } from "@/discord/components/settings-editor/settings-editor-fields";
 import { SETTINGS_EDITOR_MESSAGES } from "@/discord/i18n";
 import { type Button, type ComponentContext, createButton } from "@/discord/interaction/button";
+import { renderStatefulView } from "@/discord/view/render-stateful-view";
 import { BusinessError } from "@/errors/business-error";
 import { describeError } from "@/errors/describe-error";
 import { resolveBusinessMessage } from "@/i18n/business-message";
@@ -400,11 +400,9 @@ export async function mountSettingsEditor<S, A, F extends string>(
 		);
 		mounted.screen?.store.write(next);
 		await submission.interaction.update(
-			toMessageEditOptions(
-				view.render(next),
-				[...submission.interaction.message.attachments.values()],
-				next,
-			),
+			renderStatefulView(view.render(next), next, {
+				attachments: [...submission.interaction.message.attachments.values()],
+			}),
 		);
 	}
 
@@ -455,11 +453,9 @@ export async function mountSettingsEditor<S, A, F extends string>(
 		);
 		mounted.screen?.store.write(next);
 		await prompt.interaction.update(
-			toMessageEditOptions(
-				view.render(next),
-				[...prompt.interaction.message.attachments.values()],
-				next,
-			),
+			renderStatefulView(view.render(next), next, {
+				attachments: [...prompt.interaction.message.attachments.values()],
+			}),
 		);
 	}
 

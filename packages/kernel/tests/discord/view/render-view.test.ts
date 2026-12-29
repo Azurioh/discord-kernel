@@ -339,8 +339,12 @@ describe("renderView: layouts and flags", () => {
 		expect(() => renderView(V1, { state: STATE, previous: "v2" })).toThrow(ViewLayoutSwitchError);
 	});
 
-	it("accepts a V2 view over a V1 message", () => {
-		expect(() => renderView(V2, { previous: "v1" })).not.toThrow();
+	it("clears legacy content and embeds when applying a V2 view over a V1 message", () => {
+		expect(renderView(V2, { previous: "v1" })).toMatchObject({
+			content: "",
+			embeds: [],
+			flags: [MessageFlags.IsComponentsV2],
+		});
 	});
 });
 

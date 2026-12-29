@@ -1,29 +1,23 @@
-import { Collection, EmbedBuilder } from "discord.js";
+import {
+	Collection,
+	ComponentType,
+	EmbedBuilder,
+	MessageFlags,
+	MessageFlagsBitField,
+} from "discord.js";
 import { describe, expect, it, vi } from "vitest";
 import type { ComponentRuntime, RoutableInteraction } from "@/discord/components/component-router";
-import type { InteractiveMessagePayload } from "@/discord/components/interactive-message/interactive-message-payload";
 import {
 	createPersistentPaginator,
 	decodePaginatorPage,
 	encodePaginatorPage,
 	type PersistentPage,
 } from "@/discord/components/persistent-paginator";
+import type { RenderedMessage } from "@/discord/view/render-view";
+import { ViewLayoutSwitchError } from "@/discord/view/view-errors";
 import type { Logger } from "@/logger";
 import { createFakeLogger } from "../../support/fake-logger";
-
-/**
- * A persistent paginator always renders the "embeds" layout — it has no `Card`
- * of its own to switch to — so every assertion below narrows once here rather
- * than guarding the discriminant at each call site.
- */
-function asEmbeds<S>(
-	payload: InteractiveMessagePayload<S>,
-): Extract<InteractiveMessagePayload<S>, { layout?: "embeds" }> {
-	if (payload.layout === "card") {
-		throw new Error("expected the persistent paginator to render its embeds layout");
-	}
-	return payload;
-}
+import { type ComponentJson, messageComponents } from "../../support/view-parts";
 
 const CUSTOM_ID = "reminders";
 const PAGE_COUNT = 3;
@@ -38,19 +32,24 @@ function createRuntime(logger: Logger = createFakeLogger()): ComponentRuntime {
 
 function createFetcher(pageCount = PAGE_COUNT): (page: number) => Promise<PersistentPage> {
 	return vi.fn(async (page: number) => ({
-		embed: new EmbedBuilder().setTitle(`Page ${page}`),
+		view: { embeds: [new EmbedBuilder().setTitle(`Page ${page}`)] },
 		pageCount,
 	}));
 }
 
 /** Minimal stand-in for a clicked button; the paginator only reads these fields. */
-function createButtonClick(clickedId: string): {
+function createButtonClick(
+	clickedId: string,
+	flags = new MessageFlagsBitField(),
+): {
 	interaction: RoutableInteraction;
 	deferUpdate: ReturnType<typeof vi.fn>;
-	editReply: ReturnType<typeof vi.fn>;
+	editReply: ReturnType<typeof vi.fn<(message: RenderedMessage) => Promise<void>>>;
 } {
 	const deferUpdate = vi.fn().mockResolvedValue(undefined);
-	const editReply = vi.fn().mockResolvedValue(undefined);
+	const editReply = vi
+		.fn<(message: RenderedMessage) => Promise<void>>()
+		.mockResolvedValue(undefined);
 	const interaction = {
 		customId: clickedId,
 		isButton: () => true,
@@ -58,23 +57,17 @@ function createButtonClick(clickedId: string): {
 		editReply,
 		// A clicked button always carries the message it sits on, which is what
 		// the edit reads to work out which attachments to keep.
-		message: { attachments: new Collection() },
+		message: { attachments: new Collection(), flags },
 	} as unknown as RoutableInteraction;
 	return { interaction, deferUpdate, editReply };
 }
 
-function buttonIds(components: { toJSON(): unknown }[]): string[] {
-	return components.flatMap((row) => {
-		const json = row.toJSON() as { components: { custom_id: string }[] };
-		return json.components.map((entry) => entry.custom_id);
-	});
+function buttonIds(rows: readonly ComponentJson[]): (string | undefined)[] {
+	return rows.flatMap((row) => row.components?.map((entry) => entry.custom_id) ?? []);
 }
 
-function disabledFlags(components: { toJSON(): unknown }[]): (boolean | undefined)[] {
-	return components.flatMap((row) => {
-		const json = row.toJSON() as { components: { disabled?: boolean }[] };
-		return json.components.map((entry) => entry.disabled);
-	});
+function disabledFlags(rows: readonly ComponentJson[]): (boolean | undefined)[] {
+	return rows.flatMap((row) => row.components?.map((entry) => entry.disabled) ?? []);
 }
 
 describe("customId encoding", () => {
@@ -108,10 +101,10 @@ describe("createPersistentPaginator rendering", () => {
 			fetchPage: createFetcher(),
 		});
 
-		const payload = asEmbeds(await paginator.render());
+		const payload = await paginator.render();
 
-		expect(buttonIds(payload.components)).toEqual(["reminders:page:1", "reminders:page:2"]);
-		expect(disabledFlags(payload.components)).toEqual([true, false]);
+		expect(buttonIds(messageComponents(payload))).toEqual(["reminders:page:1", "reminders:page:2"]);
+		expect(disabledFlags(messageComponents(payload))).toEqual([true, false]);
 	});
 
 	it("drops the action row when there is a single page", async () => {
@@ -120,7 +113,7 @@ describe("createPersistentPaginator rendering", () => {
 			fetchPage: createFetcher(1),
 		});
 
-		const payload = asEmbeds(await paginator.render());
+		const payload = await paginator.render();
 
 		expect(payload.components).toEqual([]);
 		expect(payload.embeds).toHaveLength(1);
@@ -143,20 +136,20 @@ describe("createPersistentPaginator clamping", () => {
 			fetchPage: createFetcher(),
 		});
 
-		const payload = asEmbeds(await paginator.render(PAGE_COUNT));
+		const payload = await paginator.render(PAGE_COUNT);
 
-		expect(disabledFlags(payload.components)).toEqual([false, true]);
-		expect(buttonIds(payload.components)).toEqual(["reminders:page:2", "reminders:page:3"]);
+		expect(disabledFlags(messageComponents(payload))).toEqual([false, true]);
+		expect(buttonIds(messageComponents(payload))).toEqual(["reminders:page:2", "reminders:page:3"]);
 	});
 
 	it("clamps a page beyond the last one back into range", async () => {
 		const fetchPage = createFetcher();
 		const paginator = createPersistentPaginator({ customId: CUSTOM_ID, fetchPage });
 
-		const payload = asEmbeds(await paginator.render(99));
+		const payload = await paginator.render(99);
 
 		expect(fetchPage).toHaveBeenLastCalledWith(PAGE_COUNT);
-		expect(buttonIds(payload.components)).toEqual(["reminders:page:2", "reminders:page:3"]);
+		expect(buttonIds(messageComponents(payload))).toEqual(["reminders:page:2", "reminders:page:3"]);
 	});
 
 	it("clamps a page below the first one", async () => {
@@ -183,8 +176,8 @@ describe("createPersistentPaginator click handling", () => {
 				components: expect.anything(),
 			}),
 		);
-		const payload = editReply.mock.lastCall?.[0] as { components: { toJSON(): unknown }[] };
-		expect(buttonIds(payload.components)).toEqual(["reminders:page:1", "reminders:page:3"]);
+		const payload = editReply.mock.lastCall?.[0];
+		expect(buttonIds(messageComponents(payload))).toEqual(["reminders:page:1", "reminders:page:3"]);
 	});
 
 	// The 3s interaction window is shorter than an arbitrary `fetchPage`, so the
@@ -193,7 +186,10 @@ describe("createPersistentPaginator click handling", () => {
 		const order: string[] = [];
 		const fetchPage = vi.fn(async (page: number) => {
 			order.push("fetchPage");
-			return { embed: new EmbedBuilder().setTitle(`Page ${page}`), pageCount: PAGE_COUNT };
+			return {
+				view: { embeds: [new EmbedBuilder().setTitle(`Page ${page}`)] },
+				pageCount: PAGE_COUNT,
+			};
 		});
 		const paginator = createPersistentPaginator({ customId: CUSTOM_ID, fetchPage });
 		const { interaction, deferUpdate, editReply } = createButtonClick(
@@ -261,7 +257,7 @@ describe("createPersistentPaginator degenerate totals", () => {
 		const fetchPage = createFetcher(0);
 		const paginator = createPersistentPaginator({ customId: CUSTOM_ID, fetchPage });
 
-		const payload = asEmbeds(await paginator.render());
+		const payload = await paginator.render();
 
 		expect(fetchPage).toHaveBeenCalledTimes(1);
 		expect(fetchPage).toHaveBeenLastCalledWith(1);
@@ -272,9 +268,90 @@ describe("createPersistentPaginator degenerate totals", () => {
 		const fetchPage = createFetcher(Number.NaN);
 		const paginator = createPersistentPaginator({ customId: CUSTOM_ID, fetchPage });
 
-		const payload = asEmbeds(await paginator.render());
+		const payload = await paginator.render();
 
 		expect(fetchPage).toHaveBeenCalledTimes(1);
 		expect(payload.components).toEqual([]);
+	});
+});
+
+describe("createPersistentPaginator with Components V2 pages", () => {
+	function createV2Fetcher(): (page: number) => Promise<PersistentPage> {
+		return vi.fn(async (page: number) => ({
+			view: { components: [{ type: "text" as const, content: `Page ${page}` }] },
+			pageCount: PAGE_COUNT,
+		}));
+	}
+
+	it("appends the navigation as a buttons node after the page's components, flagged V2", async () => {
+		const paginator = createPersistentPaginator({
+			customId: CUSTOM_ID,
+			fetchPage: createV2Fetcher(),
+		});
+
+		const payload = await paginator.render();
+
+		expect(payload.flags).toEqual([MessageFlags.IsComponentsV2]);
+		expect(messageComponents(payload).map((component) => component.type)).toEqual([
+			ComponentType.TextDisplay,
+			ComponentType.ActionRow,
+		]);
+		expect(buttonIds(messageComponents(payload).slice(1))).toEqual([
+			"reminders:page:1",
+			"reminders:page:2",
+		]);
+	});
+
+	it("clears legacy content and embeds when switching a page from V1 to V2", async () => {
+		const paginator = createPersistentPaginator({
+			customId: CUSTOM_ID,
+			fetchPage: createV2Fetcher(),
+		});
+		const { interaction, editReply } = createButtonClick(encodePaginatorPage(CUSTOM_ID, 2));
+
+		await paginator.handler.handle(interaction, createRuntime());
+
+		expect(editReply).toHaveBeenCalledWith(
+			expect.objectContaining({ content: "", embeds: [], flags: [MessageFlags.IsComponentsV2] }),
+		);
+	});
+
+	it("refuses a V1 page over an existing V2 message", async () => {
+		const paginator = createPersistentPaginator({
+			customId: CUSTOM_ID,
+			fetchPage: createFetcher(),
+		});
+		const { interaction, editReply } = createButtonClick(
+			encodePaginatorPage(CUSTOM_ID, 2),
+			new MessageFlagsBitField(MessageFlags.IsComponentsV2),
+		);
+
+		await expect(paginator.handler.handle(interaction, createRuntime())).rejects.toThrow(
+			ViewLayoutSwitchError,
+		);
+		expect(editReply).not.toHaveBeenCalled();
+	});
+
+	// After a restart the only state left is the customId: the edit a click
+	// makes must still carry the flag, or Discord would read it as a V1 message.
+	it("keeps the V2 flag on the page a click renders after a restart", async () => {
+		const paginator = createPersistentPaginator({
+			customId: CUSTOM_ID,
+			fetchPage: createV2Fetcher(),
+		});
+		const { interaction, editReply } = createButtonClick(
+			encodePaginatorPage(CUSTOM_ID, 3),
+			new MessageFlagsBitField(MessageFlags.IsComponentsV2),
+		);
+
+		await paginator.handler.handle(interaction, createRuntime());
+
+		const payload = editReply.mock.lastCall?.[0];
+		expect(payload?.flags).toEqual([MessageFlags.IsComponentsV2]);
+		expect(buttonIds(messageComponents(payload).slice(1))).toEqual([
+			"reminders:page:2",
+			"reminders:page:3",
+		]);
+		expect(disabledFlags(messageComponents(payload).slice(1))).toEqual([false, true]);
 	});
 });

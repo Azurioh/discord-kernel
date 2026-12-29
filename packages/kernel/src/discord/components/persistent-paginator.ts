@@ -1,11 +1,9 @@
-import type { ActionRowBuilder, ButtonBuilder, EmbedBuilder } from "discord.js";
 import { openToAnyone } from "@/discord/components/component-access";
 import type {
 	ComponentHandler,
 	ComponentRuntime,
 	RoutableInteraction,
 } from "@/discord/components/component-router";
-import { toMessageEditOptions } from "@/discord/components/interactive-message/message-edit-options";
 import {
 	clampPage,
 	isFirstPage,
@@ -18,8 +16,10 @@ import {
 	type PaginatorLabels,
 	resolveLabels,
 } from "@/discord/components/paginator/paginator-buttons";
-import type { PaginatorPayload } from "@/discord/components/paginator/paginator-view";
-import { createActionRow, createButton } from "@/discord/interaction/button";
+import { withNavigation } from "@/discord/components/paginator/with-navigation";
+import { createButton } from "@/discord/interaction/button";
+import { messageViewLayout, type RenderedMessage, renderView } from "@/discord/view/render-view";
+import type { ButtonsRow, View } from "@/discord/view/view";
 
 /** Separator the {@link ComponentRouter} already matches a handler prefix on. */
 const ID_SEPARATOR = ":";
@@ -42,7 +42,8 @@ function normalisePageCount(pageCount: number): number {
 
 /** One rendered page: what the caller's data source produces for a page index. */
 export interface PersistentPage {
-	embed: EmbedBuilder;
+	/** The page, in either layout; the paginator appends its navigation row to it. */
+	view: View<PageState>;
 	/** Total number of pages, re-evaluated on every fetch since the data may have changed. */
 	pageCount: number;
 }
@@ -63,8 +64,8 @@ export interface PersistentPaginatorOptions {
 
 export interface PersistentPaginator {
 	readonly customId: string;
-	/** Payload for the first message; the caller sends it however it replies. */
-	render(page?: number): Promise<PaginatorPayload>;
+	/** The first message, rendered; the caller sends it however it replies. */
+	render(page?: number): Promise<RenderedMessage>;
 	/** Register this on the module's `components` so clicks keep working after a restart. */
 	readonly handler: ComponentHandler;
 }
@@ -110,10 +111,10 @@ export function createPersistentPaginator(
 	const { customId, fetchPage } = options;
 	const labels = resolveLabels(options.labels);
 
-	function controls(state: PageState, count: number): ActionRowBuilder<ButtonBuilder>[] {
-		// A single page has nothing to navigate to, so it carries no action row at all.
+	function navigation(state: PageState, count: number): ButtonsRow<PageState> | null {
+		// A single page has nothing to navigate to, so it carries no navigation row at all.
 		if (count <= 1) {
-			return [];
+			return null;
 		}
 		// No `onClick`: behaviour is carried by the encoded customId and resolved by
 		// the router, which is what lets these buttons outlive the process.
@@ -133,7 +134,7 @@ export function createPersistentPaginator(
 				disabled: (current) => isLastPage(current, count),
 			}),
 		];
-		return [createActionRow(buttons, state)];
+		return { type: "buttons", buttons };
 	}
 
 	/**
@@ -141,7 +142,7 @@ export function createPersistentPaginator(
 	 * only known after a fetch, so an out-of-range request (a stale button, a
 	 * shrunken dataset) costs one extra read rather than an empty page.
 	 */
-	async function loadPage(requested: number): Promise<PaginatorPayload> {
+	async function loadPage(requested: number): Promise<{ view: View<PageState>; state: PageState }> {
 		const asked = Math.max(requested, FIRST_PAGE);
 		const fetched = await fetchPage(asked);
 		// A source that reports no page (emptied dataset) or a nonsensical total
@@ -151,9 +152,13 @@ export function createPersistentPaginator(
 		const pageCount = normalisePageCount(fetched.pageCount);
 		const page = clampPage(asked, pageCount);
 		const resolved = page === asked ? fetched : await fetchPage(page);
+		const state = { page };
 		return {
-			embeds: [resolved.embed],
-			components: controls({ page }, normalisePageCount(resolved.pageCount)),
+			view: withNavigation(
+				resolved.view,
+				navigation(state, normalisePageCount(resolved.pageCount)),
+			),
+			state,
 		};
 	}
 
@@ -176,15 +181,23 @@ export function createPersistentPaginator(
 		// unanswered for 3s — the click would be lost with the user still looking
 		// at the stale page. `deferUpdate` buys the full edit window instead.
 		await interaction.deferUpdate();
-		const payload = await loadPage(decoded ?? FIRST_PAGE);
+		const { view, state } = await loadPage(decoded ?? FIRST_PAGE);
 		await interaction.editReply(
-			toMessageEditOptions(payload, [...interaction.message.attachments.values()]),
+			renderView(view, {
+				state,
+				previous: messageViewLayout(interaction.message.flags),
+				attachments: [...interaction.message.attachments.values()],
+			}),
 		);
 	}
 
 	return {
 		customId,
-		render: (page = FIRST_PAGE) => loadPage(page),
+		render: async (page = FIRST_PAGE) => {
+			// A first message carries no attachment yet: every file the page states is uploaded.
+			const { view, state } = await loadPage(page);
+			return renderView(view, { state, attachments: [] });
+		},
 		handler: {
 			customId,
 			// Navigation only re-renders what the message already showed to

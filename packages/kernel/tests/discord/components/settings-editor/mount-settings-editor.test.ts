@@ -73,6 +73,7 @@ interface MountOptions {
  */
 async function mountTestEditor(options: MountOptions) {
 	const response = {
+		attachments: noAttachments(),
 		createMessageComponentCollector: vi.fn(() => ({
 			on: (event: string, handler: (arg: unknown) => unknown) => {
 				handlers.set(event, handler);
@@ -222,6 +223,7 @@ describe("mountSettingsEditor: a card layout's per-entry button icon", () => {
 	/** Mount a minimal card-layout screen and hand back the first render's own container. */
 	async function mountIconScreen() {
 		const response = {
+			attachments: noAttachments(),
 			createMessageComponentCollector: vi.fn(() => ({
 				on: () => undefined,
 				off: () => undefined,
@@ -294,6 +296,7 @@ describe("mountSettingsEditor: a card layout's displayValue hook", () => {
 	it("shows the current value on the card and refreshes it after a write", async () => {
 		const handlers = new Map<string, (arg: unknown) => unknown>();
 		const response = {
+			attachments: noAttachments(),
 			createMessageComponentCollector: vi.fn(() => ({
 				on: (event: string, handler: (arg: unknown) => unknown) => {
 					handlers.set(event, handler);

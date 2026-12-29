@@ -1,17 +1,16 @@
 import type {
-	ActionRowBuilder,
 	AnySelectMenuInteraction,
+	Attachment,
 	ButtonInteraction,
 	ChatInputCommandInteraction,
 	CollectedMessageInteraction,
-	ContainerBuilder,
-	InteractionUpdateOptions,
-	MessageActionRowComponentBuilder,
 } from "discord.js";
-import type { InteractiveMessagePayload } from "@/discord/components/interactive-message/interactive-message-payload";
-import { toMessageEditOptions } from "@/discord/components/interactive-message/message-edit-options";
+import { createKeyedQueue } from "@/concurrency/keyed-queue";
 import type { StateStore } from "@/discord/components/interactive-message/state-store";
 import type { Button, ComponentContext } from "@/discord/interaction/button";
+import { renderStatefulView } from "@/discord/view/render-stateful-view";
+import type { View } from "@/discord/view/view";
+import { type ViewLayout, viewLayout } from "@/discord/view/view-layout";
 import { describeError } from "@/errors/describe-error";
 import type { Logger } from "@/logger";
 
@@ -19,36 +18,13 @@ import type { Logger } from "@/logger";
 export const COLLECTOR_IDLE_MS = 5 * 60 * 1000;
 
 /**
- * What {@link InteractiveView.disabledControls} hands back: enough of a payload
- * to neutralise the message's controls in place, in whichever layout the view
- * renders.
- *
- * Not `Pick<InteractiveMessagePayload<S>, "components">` alone — on the card
- * branch that type is `{ components?: never }`, since a card carries `render`'s
- * controls beside its one container rather than inside it, as top-level
- * `components` of its own kind. The second arm is what lets a card screen hand
- * back its neutralised container *and* its neutralised outer row together —
- * `Card.apply(state, true)` for the former, the same `createActionRow(...,
- * { disableAll: true })` `render` already builds the row with for the latter —
- * see {@link import("@/discord/ui/card").Card}.
- */
-export type DisabledInteractiveMessageComponents<S> =
-	| Pick<InteractiveMessagePayload<S>, "components">
-	| {
-			readonly components: readonly (
-				| ContainerBuilder
-				| ActionRowBuilder<MessageActionRowComponentBuilder>
-			)[];
-	  };
-
-/**
- * Turns a state into a message payload. Everything sent to Discord goes through
- * here, so the collector never builds a payload of its own and the initial
- * render can never drift from the updates.
+ * Turns a state into the view the message shows. Everything sent to Discord
+ * goes through here, so the collector never builds a message of its own and
+ * the initial render can never drift from the updates. The "ended" render is
+ * the same view rendered with every control disabled.
  */
 export interface InteractiveView<S> {
-	render(state: S): InteractiveMessagePayload<S>;
-	disabledControls(state: S): DisabledInteractiveMessageComponents<S>;
+	render(state: S): View<S>;
 }
 
 /**
@@ -83,6 +59,12 @@ export interface InteractiveMessageCollectorDeps<S> {
 	/** Omitted by a message whose controls are all buttons. */
 	selects?: InteractiveSelect<S>[];
 	view: InteractiveView<S>;
+	/**
+	 * The layout the message was sent in. The collector follows it from render
+	 * to render, so an update going from Components V2 back to V1 — which
+	 * Discord refuses — throws `ViewLayoutSwitchError` before anything is sent.
+	 */
+	layout: ViewLayout;
 	store: StateStore<S>;
 	ownerId: string;
 	idleMs: number;
@@ -125,25 +107,37 @@ export interface InteractiveMessageHandle {
 export function mountInteractiveMessageCollector<S>(
 	deps: InteractiveMessageCollectorDeps<S>,
 ): InteractiveMessageHandle {
-	const { interaction, response, buttons, view, store, ownerId, idleMs, logger } = deps;
+	const { interaction, response, buttons, store, ownerId, idleMs, logger } = deps;
 	const selects = deps.selects ?? [];
+	const queue = createKeyedQueue();
 
-	function renderOnto(collected: CollectedMessageInteraction, next: S): InteractionUpdateOptions {
-		return toMessageEditOptions(
-			view.render(next),
-			[...collected.message.attachments.values()],
-			next,
-		);
+	/** The layout of the last render sent, which the next one may not leave V2 from. */
+	let previous = deps.layout;
+	/**
+	 * The attachments of the message as last seen on a collected interaction:
+	 * what the ended render checks its `file` nodes against.
+	 */
+	let lastAttachments: readonly Attachment[] = [...response.attachments.values()];
+
+	async function renderOnto(params: {
+		collected: CollectedMessageInteraction;
+		next: S;
+	}): Promise<void> {
+		const { collected, next } = params;
+		const view = deps.view.render(next);
+		const attachments = [...collected.message.attachments.values()];
+		const rendered = renderStatefulView(view, next, { attachments, previous });
+		await collected.update(rendered);
+		previous = viewLayout(view);
+		lastAttachments = attachments;
+		store.write(next);
 	}
 
 	function createClickContext(clicked: ButtonInteraction): ComponentContext<S> {
 		return {
 			interaction: clicked,
 			state: store.read(),
-			update: async (next) => {
-				store.write(next);
-				await clicked.update(renderOnto(clicked, next));
-			},
+			update: (next) => renderOnto({ collected: clicked, next }),
 		};
 	}
 
@@ -152,10 +146,7 @@ export function mountInteractiveMessageCollector<S>(
 			interaction: picked,
 			values: picked.values,
 			state: store.read(),
-			update: async (next) => {
-				store.write(next);
-				await picked.update(renderOnto(picked, next));
-			},
+			update: (next) => renderOnto({ collected: picked, next }),
 		};
 	}
 
@@ -173,7 +164,8 @@ export function mountInteractiveMessageCollector<S>(
 
 	async function handleCollected(collected: CollectedMessageInteraction): Promise<void> {
 		try {
-			await route(collected);
+			// Each handler reads the state and layout left by the last successful edit.
+			await queue.run(response.id, () => route(collected));
 		} catch (error) {
 			// At `error`, and with everything the throw carried: whatever lands here
 			// left the click unanswered — Discord tells the administrator the
@@ -187,12 +179,36 @@ export function mountInteractiveMessageCollector<S>(
 		}
 	}
 
+	/**
+	 * The ended render: the current state with every control disabled. It states
+	 * no files, so neutralising the controls leaves the message's attachments
+	 * exactly where they are.
+	 */
+	function endedRender() {
+		const state = store.read();
+		const {
+			files: _files,
+			attachments: _attachments,
+			...ended
+		} = renderStatefulView(deps.view.render(state), state, {
+			disabled: true,
+			attachments: lastAttachments,
+			previous,
+		});
+		return ended;
+	}
+
 	function disableOnEnd(): void {
 		// The message outlives the collector, so leave the controls visibly inert
 		// instead of letting clicks fail silently.
-		interaction.editReply(view.disabledControls(store.read())).catch((error) => {
-			logger.warn({ err: describeError(error) }, "Failed to disable interactive message controls");
-		});
+		queue
+			.run(response.id, () => interaction.editReply(endedRender()))
+			.catch((error) => {
+				logger.warn(
+					{ err: describeError(error) },
+					"Failed to disable interactive message controls",
+				);
+			});
 	}
 
 	/**

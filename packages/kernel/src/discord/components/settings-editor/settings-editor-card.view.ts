@@ -15,20 +15,19 @@ import {
 	type SettingsEditorCardChrome,
 	type SettingsEditorDressing,
 	type SettingsEditorIds,
-	type SettingsEditorRow,
 	type SettingsEditorState,
 } from "@/discord/components/settings-editor/settings-editor.view";
 import type { SettingsEditorField } from "@/discord/components/settings-editor/settings-editor-fields";
 import { SETTINGS_EDITOR_MESSAGES } from "@/discord/i18n";
-import { type Button, createActionRow } from "@/discord/interaction/button";
-import { type CardBlock, type CardDef, createCard } from "@/discord/ui/card";
+import type { Button } from "@/discord/interaction/button";
 import { EMBED_COLORS } from "@/discord/ui/colors";
 import { truncateText } from "@/discord/ui/truncate-text";
+import type { ButtonsRow, ContainerChild } from "@/discord/view/view";
 import type { Locale } from "@/i18n/locale";
 import type { Translator } from "@/i18n/translator";
 
 /**
- * Discord refuses a card carrying more than {@link import("@/discord/ui/card").MAX_CARD_COMPONENTS}
+ * Discord refuses a message carrying more than {@link import("@/discord/view/view-limits").MAX_V2_COMPONENTS}
  * components; every menu entry a level declares becomes a `Section` — its
  * text plus a button accessory, three components — so this is what a level's
  * own field list may not exceed *before* the chrome fixed around it
@@ -90,6 +89,11 @@ function oneLine(value: string): string {
 	return value.replace(LINE_BREAKS, " ");
 }
 
+/** An entry's title in bold, with its lines under it: the text of its `section` or `text` child. */
+function entryText(title: string, lines: readonly string[]): string {
+	return lines.length === 0 ? `**${title}**` : `**${title}**\n${lines.join("\n")}`;
+}
+
 /**
  * The button a menu entry's own `Section` carries, derived from the field's
  * key rather than declared alongside it — the same relationship `ids.field`
@@ -100,7 +104,7 @@ export function fieldButtonId(ids: SettingsEditorIds, key: string): string {
 }
 
 /**
- * The card editor screen: one Components V2 card carrying the breadcrumb, the
+ * The card editor screen: one Components V2 container carrying the breadcrumb, the
  * last notice, whatever the screen adds above the preview, the preview
  * itself, a `Section` per entry of the current level — each with the button
  * `fieldButtonId` names — and the bottom controls, closing with the bot's own
@@ -214,7 +218,7 @@ export function createCardEditorView<S, A, F extends string>(
 	}
 
 	/**
-	 * One menu entry, as the `Section` that replaces it: its label as the title,
+	 * One menu entry, as the `section` that replaces it: its label as the title,
 	 * its hint as the line under it, what it currently holds under that when the
 	 * screen declares `displayValue`, and the button `mountSettingsEditor`
 	 * registered for it as the accessory — the very button that opens its modal
@@ -223,13 +227,15 @@ export function createCardEditorView<S, A, F extends string>(
 	function entrySection(
 		field: SettingsEditorField<F>,
 		subject: S,
-	): CardBlock<SettingsEditorState<S, A>> {
-		const title = translator.translate(locale, field.labelKey);
-		const lines = [translator.translate(locale, field.hintKey), ...currentLines(field, subject)];
-		const action = fieldButtons.get(field.key);
-		return action === undefined
-			? { kind: "entry", title, lines }
-			: { kind: "entry", title, lines, action };
+	): ContainerChild<SettingsEditorState<S, A>> {
+		const content = entryText(translator.translate(locale, field.labelKey), [
+			translator.translate(locale, field.hintKey),
+			...currentLines(field, subject),
+		]);
+		const button = fieldButtons.get(field.key);
+		return button === undefined
+			? { type: "text", content }
+			: { type: "section", texts: [content], accessory: { button } };
 	}
 
 	/**
@@ -285,17 +291,17 @@ export function createCardEditorView<S, A, F extends string>(
 	 */
 	function buttonRows(
 		buttons: readonly Button<SettingsEditorState<S, A>>[],
-	): CardBlock<SettingsEditorState<S, A>>[] {
-		const rows: CardBlock<SettingsEditorState<S, A>>[] = [];
+	): ButtonsRow<SettingsEditorState<S, A>>[] {
+		const rows: ButtonsRow<SettingsEditorState<S, A>>[] = [];
 		for (let start = 0; start < buttons.length; start += BUTTONS_PER_ROW) {
-			rows.push({ kind: "controls", buttons: buttons.slice(start, start + BUTTONS_PER_ROW) });
+			rows.push({ type: "buttons", buttons: buttons.slice(start, start + BUTTONS_PER_ROW) });
 		}
 		return rows;
 	}
 
 	/**
-	 * The screen's own controls for the current state, outside the card
-	 * entirely — see the module-level note on {@link SettingsEditorRow}. Empty
+	 * The screen's own controls for the current state, outside the container
+	 * entirely, as a row beside it. Empty
 	 * for a screen with nothing to offer here at all — a flat screen with
 	 * nothing to reset, with dismissing the message the only way out.
 	 */
@@ -312,55 +318,54 @@ export function createCardEditorView<S, A, F extends string>(
 		];
 	}
 
-	/** {@link outerButtons}, compiled into the one row it renders as — or none at all. */
-	function outerRow(state: SettingsEditorState<S, A>, forceDisabled: boolean): SettingsEditorRow[] {
+	/** {@link outerButtons}, as the one row it renders as — or none at all. */
+	function outerRow(
+		state: SettingsEditorState<S, A>,
+	): ButtonsRow<SettingsEditorState<S, A>> | null {
 		const row = outerButtons(state);
-		return row.length === 0 ? [] : [createActionRow(row, state, { disableAll: forceDisabled })];
+		return row.length === 0 ? null : { type: "buttons", buttons: row };
 	}
 
 	/**
-	 * The card's blocks, top to bottom — but for the screen's own controls,
-	 * which render beside the card rather than inside it — see {@link outerRow}.
-	 * `disabled` here means only "the editor's own reset is waiting for its
-	 * second click", not the outer neutralising pass: that one is `Card.apply`'s
-	 * own `forceDisabled`, applied uniformly across every block a second time —
-	 * see {@link import("@/discord/ui/card").Card}.
+	 * The container's children, top to bottom — but for the screen's own
+	 * controls, which render beside the container rather than inside it — see
+	 * {@link outerRow}. `disabled` handed to `extraBlocks` here means only "the
+	 * editor's own reset is waiting for its second click", not the ended render:
+	 * that one is `renderView`'s own `disabled`, applied to every control.
 	 */
-	function openBlocks(
+	function children(
 		state: SettingsEditorState<S, A>,
-	): readonly (CardBlock<SettingsEditorState<S, A>> | null)[] {
+	): readonly (ContainerChild<SettingsEditorState<S, A>> | null)[] {
 		const confirmingReset = state.confirming === SETTINGS_EDITOR_RESET_CONFIRMING;
 		const level = allLevels.at(currentLevelKey(state.path));
 
-		const notice: CardBlock<SettingsEditorState<S, A>> | null = confirmingReset
+		const notice: ContainerChild<SettingsEditorState<S, A>> | null = confirmingReset
 			? {
-					kind: "entry",
-					title: translator.translate(locale, SETTINGS_EDITOR_MESSAGES.resetConfirmTitle),
-					lines: [translator.translate(locale, SETTINGS_EDITOR_MESSAGES.resetConfirmDescription)],
+					type: "text",
+					content: entryText(
+						translator.translate(locale, SETTINGS_EDITOR_MESSAGES.resetConfirmTitle),
+						[translator.translate(locale, SETTINGS_EDITOR_MESSAGES.resetConfirmDescription)],
+					),
 				}
 			: state.notice === null
 				? null
-				: { kind: "text", content: state.notice.text };
+				: { type: "text", content: state.notice.text };
 
-		const entries: CardBlock<SettingsEditorState<S, A>>[] =
+		const entries: ContainerChild<SettingsEditorState<S, A>>[] =
 			level.entryLayout === "buttons"
 				? buttonRows(levelButtons(level, state))
 				: level.fields.map((field) => entrySection(field, state.subject));
 
 		return [
-			{ kind: "text", content: subtext(heading(state)) },
+			{ type: "text", content: subtext(heading(state)) },
 			notice,
 			...(chrome.extraBlocks?.(state, confirmingReset) ?? []),
-			{ kind: "separator" },
+			{ type: "separator" },
 			...chrome.preview(state),
-			{ kind: "separator" },
+			{ type: "separator" },
 			...entries,
-			{ kind: "text", content: signature() },
+			{ type: "text", content: signature() },
 		];
-	}
-
-	function cardDef(state: SettingsEditorState<S, A>): CardDef<SettingsEditorState<S, A>> {
-		return { accent: EMBED_COLORS.brand, blocks: openBlocks(state) };
 	}
 
 	const mentions =
@@ -368,20 +373,17 @@ export function createCardEditorView<S, A, F extends string>(
 
 	return {
 		render: (state) => ({
-			layout: "card",
-			card: createCard(cardDef(state)),
-			// The screen's own controls, beside the card rather than inside it —
-			// empty for a screen with nothing to offer here, which is what
-			// `outerRow` already returns.
-			controls: outerRow(state, false),
+			components: [
+				{ type: "container", accent: EMBED_COLORS.brand, children: children(state) },
+				// The screen's own controls, beside the container rather than inside
+				// it — `null`, and so skipped, for a screen with nothing to offer here.
+				outerRow(state),
+			],
 			// Always stated, empty included: this is the screen's whole set of
 			// attachments, and an update that said nothing would leave the image of
 			// an override that has just been cleared sitting on the message.
 			files: [...chrome.filesOf(state)],
 			...mentions,
-		}),
-		disabledControls: (state) => ({
-			components: [createCard(cardDef(state)).apply(state, true), ...outerRow(state, true)],
 		}),
 	};
 }

@@ -25,7 +25,7 @@ library in one tree would break every `instanceof` the gateway relies on.
 | `discord/interaction/` | `createButton`, `createModal`, `promptModal`, the four typed select menus (`createStringSelect`, `createChannelSelect`, `createRoleSelect`, `createUserSelect`), the `InteractionRouter`/`InteractionDispatcher` seam |
 | `discord/components/` | `ComponentRouter` for persistent `customId` routing, and collector-backed screens: `paginator`, `interactive-message`, `settings-editor` |
 | `discord/events/` | `createEvent` and the `EventRouter` — the one place `client.on` is called |
-| `discord/ui/` | Embeds with Discord's size limits handled, `createCard` containers, a configurable palette, a colour-input parser |
+| `discord/ui/` | Embeds with Discord's size limits handled, a configurable palette, a colour-input parser |
 | `i18n/` | Catalogs (`{ en, fr? }`, `en` mandatory), a registry that fails the boot on a duplicate key, per-interaction locale resolution |
 | `authz/` | An `Authorizer` port with `viewer`/`editor` grants, a `requireLevel` guard, an in-memory authorizer and its contract suite (`authz/testing`) |
 | `errors/` | `BusinessError` and friends, carrying an optional translation key beside the English source |

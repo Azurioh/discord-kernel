@@ -75,7 +75,7 @@ describe("showSettingsScreen", () => {
 		}
 		expect(options.chrome.titleKey).toBe(demoSettings.labels.title);
 		expect(options.chrome.preview(ADAPTED as never)).toEqual([
-			{ kind: "text", content: DEMO_CATALOG[DEMO_MESSAGES.editIntro].fr },
+			{ type: "text", content: DEMO_CATALOG[DEMO_MESSAGES.editIntro].fr },
 		]);
 	});
 

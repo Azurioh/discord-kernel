@@ -1,11 +1,12 @@
 import type { Context } from "@azurioh/discord-kernel/discord/command/context";
 import { TranslationRegistry } from "@azurioh/discord-kernel/i18n/catalog";
 import { createTranslator } from "@azurioh/discord-kernel/i18n/translator";
-import type {
-	ActionRowBuilder,
-	ButtonBuilder,
-	ChatInputCommandInteraction,
-	EmbedBuilder,
+import {
+	type ActionRowBuilder,
+	type ButtonBuilder,
+	type ChatInputCommandInteraction,
+	Collection,
+	type EmbedBuilder,
 } from "discord.js";
 import { describe, expect, it, vi } from "vitest";
 import { PAGINATOR_CATALOG } from "@/components/paginator/i18n/paginator.catalog";
@@ -25,7 +26,10 @@ function createFrenchContext() {
 	registry.register(PAGINATOR_CATALOG);
 	const translator = createTranslator(registry, { defaultLocale: "en", logger });
 	const collector = { on: vi.fn() };
-	const response = { createMessageComponentCollector: vi.fn(() => collector) };
+	const response = {
+		attachments: new Collection(),
+		createMessageComponentCollector: vi.fn(() => collector),
+	};
 	const editReply = vi.fn(async (_page: SentPage) => response);
 	const ctx = {
 		interaction: { user: { id: "owner" }, editReply } as unknown as ChatInputCommandInteraction,
