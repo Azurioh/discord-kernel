@@ -3,13 +3,8 @@ import type {
 	Attachment,
 	ChatInputCommandInteraction,
 	CollectedMessageInteraction,
+	ModalMessageModalSubmitInteraction,
 } from "discord.js";
-import {
-	COMMIT_INTERACTIVE_MESSAGE,
-	type InteractiveMessageCommit,
-	type InteractiveMessageUpdate,
-	RELEASE_INTERACTIVE_MESSAGE,
-} from "@/discord/components/interactive-message/commit-interactive-message";
 import type { StateStore } from "@/discord/components/interactive-message/state-store";
 import type { Button, ComponentContext } from "@/discord/interaction/button";
 import { renderStatefulView } from "@/discord/view/render-stateful-view";
@@ -108,130 +103,68 @@ export interface InteractiveMessageHandle {
 	stop(): void;
 }
 
-interface HandlerTurn<S> extends InteractiveMessageCommit<S> {
-	update(next: S): Promise<void>;
-}
-
-function settled(result: Promise<void>): Promise<void> {
-	return result.then(
-		() => undefined,
-		() => undefined,
-	);
-}
-
 export function mountInteractiveMessageCollector<S>(
 	deps: InteractiveMessageCollectorDeps<S>,
 ): InteractiveMessageHandle {
+	return attachInteractiveMessageCollector(deps).handle;
+}
+
+/** @internal Share the same update path with the settings editor's modal submissions. */
+export function attachInteractiveMessageCollector<S>(deps: InteractiveMessageCollectorDeps<S>) {
 	const { interaction, response, buttons, store, ownerId, idleMs, logger } = deps;
 	const selects = deps.selects ?? [];
-	let pending = Promise.resolve();
 	let closed = false;
 	let stoppedByCaller = false;
 	let previous = deps.layout;
+	let lastDeliveredState = store.read();
 	let lastAttachments: readonly Attachment[] | undefined = [...response.attachments.values()];
 
-	function enqueue(task: () => Promise<void>): Promise<void> {
-		const result = pending.then(task);
-		pending = settled(result);
-		return result;
-	}
-
 	async function readAttachments(): Promise<readonly Attachment[]> {
-		lastAttachments ??= [...(await interaction.fetchReply()).attachments.values()];
+		if (lastAttachments !== undefined) {
+			return lastAttachments;
+		}
+		const fetched = await interaction.fetchReply();
+		lastAttachments ??= [...fetched.attachments.values()];
 		return lastAttachments;
 	}
 
-	async function applyUpdate(
-		params: InteractiveMessageUpdate<S> & {
-			persistBeforeDelivery: boolean;
-		},
-	): Promise<void> {
-		const next = await params.next(store.read());
-		if (params.persistBeforeDelivery) {
-			store.write(next);
-		}
+	async function update(params: {
+		interaction: CollectedMessageInteraction | ModalMessageModalSubmitInteraction;
+		next: S;
+	}): Promise<void> {
+		const { next } = params;
+		store.write(next);
 		const view = deps.view.render(next);
 		const rendered = renderStatefulView(view, next, {
 			attachments: await readAttachments(),
 			previous,
 		});
+		// A handler may resume after expiry, for example when a modal submits.
+		if (closed) {
+			return;
+		}
 		const updated = await params.interaction.update({ ...rendered, withResponse: true });
 		const attachments = updated.resource?.message?.attachments;
 		lastAttachments = attachments === undefined ? undefined : [...attachments.values()];
 		previous = viewLayout(view);
-		if (!params.persistBeforeDelivery) {
-			store.write(next);
-		}
-	}
-
-	async function route(params: {
-		collected: CollectedMessageInteraction;
-		turn: HandlerTurn<S>;
-	}): Promise<void> {
-		const { collected, turn } = params;
-		const state = store.read();
-		if (collected.isButton()) {
-			const target = buttons.find((entry) => entry.id === collected.customId);
-			await target?.onClick?.({ ...turn, state, interaction: collected });
-			return;
-		}
-		if (collected.isAnySelectMenu()) {
-			const target = selects.find((entry) => entry.id === collected.customId);
-			await target?.onSelect({ ...turn, state, interaction: collected, values: collected.values });
-		}
+		lastDeliveredState = next;
 	}
 
 	async function handleCollected(collected: CollectedMessageInteraction): Promise<void> {
 		try {
-			let handled: Promise<void> | undefined;
-			await enqueue(async () => {
-				if (closed) {
-					return;
-				}
-				let ownsTurn = true;
-				let updates = Promise.resolve();
-				// Nested updates already own the main queue turn. A local tail keeps
-				// their edits ordered and drains them before the turn ends.
-				function updateInTurn(task: () => Promise<void>): Promise<void> {
-					const result = updates.then(task);
-					updates = settled(result);
-					return result;
-				}
-				await new Promise<void>((resolve) => {
-					function release(): void {
-						ownsTurn = false;
-						resolve();
-					}
-					const turn: HandlerTurn<S> = {
-						update: (next) => {
-							if (!ownsTurn) {
-								return Promise.reject(
-									new TypeError("Cannot update from a released handler snapshot"),
-								);
-							}
-							return updateInTurn(() =>
-								applyUpdate({
-									interaction: collected,
-									next: () => next,
-									persistBeforeDelivery: false,
-								}),
-							);
-						},
-						[COMMIT_INTERACTIVE_MESSAGE]: (params) => {
-							const task = () => applyUpdate({ ...params, persistBeforeDelivery: true });
-							if (ownsTurn) {
-								return updateInTurn(task);
-							}
-							return closed ? Promise.resolve() : enqueue(task);
-						},
-						[RELEASE_INTERACTIVE_MESSAGE]: release,
-					};
-					handled = route({ collected, turn });
-					void handled.then(release, release);
-				});
-				await updates;
-			});
-			await handled;
+			const context = {
+				state: store.read(),
+				update: (next: S) => update({ interaction: collected, next }),
+			};
+			if (collected.isButton()) {
+				const target = buttons.find((entry) => entry.id === collected.customId);
+				await target?.onClick?.({ ...context, interaction: collected });
+				return;
+			}
+			if (collected.isAnySelectMenu()) {
+				const target = selects.find((entry) => entry.id === collected.customId);
+				await target?.onSelect({ ...context, interaction: collected, values: collected.values });
+			}
 		} catch (error) {
 			// At `error`, and with everything the throw carried: whatever lands here
 			// left the click unanswered — Discord tells the administrator the
@@ -246,12 +179,12 @@ export function mountInteractiveMessageCollector<S>(
 	}
 
 	/**
-	 * The ended render: the current state with every control disabled. It states
+	 * The ended render: the last delivered state with every control disabled. It states
 	 * no files, so neutralising the controls leaves the message's attachments
 	 * exactly where they are.
 	 */
 	async function endedRender() {
-		const state = store.read();
+		const state = lastDeliveredState;
 		const {
 			files: _files,
 			attachments: _attachments,
@@ -269,28 +202,25 @@ export function mountInteractiveMessageCollector<S>(
 			return;
 		}
 		closed = true;
-		const disableControls = !stoppedByCaller;
-		await enqueue(async () => {
-			if (disableControls) {
-				try {
-					await interaction.editReply(await endedRender());
-				} catch (error) {
-					logger.warn(
-						{ err: describeError(error) },
-						"Failed to disable interactive message controls",
-					);
-				}
-			}
+		if (!stoppedByCaller) {
 			try {
-				await deps.onEnd?.();
+				await interaction.editReply(await endedRender());
 			} catch (error) {
-				logger.warn({ err: describeError(error) }, "Failed to close interactive message");
+				logger.warn(
+					{ err: describeError(error) },
+					"Failed to disable interactive message controls",
+				);
 			}
-		});
+		}
+		try {
+			await deps.onEnd?.();
+		} catch (error) {
+			logger.warn({ err: describeError(error) }, "Failed to close interactive message");
+		}
 	}
 
 	// No `componentType`: the collector takes every message component the view
-	// renders — buttons and select menus alike — and `route` sorts them out.
+	// renders — buttons and select menus alike — and dispatches each by its type.
 	const collector = response.createMessageComponentCollector({
 		// `idle` rearms on every collected interaction, so each click grants a
 		// fresh window rather than counting down from the first render.
@@ -304,9 +234,12 @@ export function mountInteractiveMessageCollector<S>(
 	collector.on("end", handleEnd);
 
 	return {
-		stop() {
-			stoppedByCaller = true;
-			collector.stop();
+		handle: {
+			stop() {
+				stoppedByCaller = true;
+				collector.stop();
+			},
 		},
+		update,
 	};
 }

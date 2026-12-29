@@ -1,6 +1,15 @@
-import { type Attachment, Collection, ComponentType, EmbedBuilder, MessageFlags } from "discord.js";
+import {
+	type Attachment,
+	Collection,
+	ComponentType,
+	EmbedBuilder,
+	MessageFlags,
+	ModalBuilder,
+	type ModalSubmitInteraction,
+	TextInputBuilder,
+	TextInputStyle,
+} from "discord.js";
 import { describe, expect, it, vi } from "vitest";
-import { releaseInteractiveMessage } from "@/discord/components/interactive-message/commit-interactive-message";
 import {
 	COLLECTOR_IDLE_MS,
 	type InteractiveSelect,
@@ -10,6 +19,7 @@ import {
 } from "@/discord/components/interactive-message/interactive-message-collector";
 import { createStateStore } from "@/discord/components/interactive-message/state-store";
 import { type Button, createButton } from "@/discord/interaction/button";
+import { promptModal } from "@/discord/interaction/prompt-modal";
 import { createStringSelect } from "@/discord/interaction/select-menu";
 import { type RenderedMessage, renderView } from "@/discord/view/render-view";
 import { MissingAttachmentError, ViewLayoutSwitchError } from "@/discord/view/view-errors";
@@ -333,7 +343,7 @@ describe("mountInteractiveMessageCollector", () => {
 		await collect(click.interaction);
 
 		expect(click.update).not.toHaveBeenCalled();
-		expect(store.read()).toEqual({ value: 0 });
+		expect(store.read()).toEqual({ value: 1 });
 		expect(logger.error).toHaveBeenCalledWith(
 			expect.objectContaining({
 				err: expect.objectContaining({ name: ViewLayoutSwitchError.name }),
@@ -361,7 +371,7 @@ describe("mountInteractiveMessageCollector", () => {
 		]);
 	});
 
-	it("retains the V1 state and layout when Discord rejects a V2 update", async () => {
+	it("keeps the written state and delivered layout when Discord rejects a V2 update", async () => {
 		const reset = createButton<Counter>({
 			id: "reset",
 			label: "Reset",
@@ -372,74 +382,61 @@ describe("mountInteractiveMessageCollector", () => {
 			layout: "v1",
 		});
 		const failed = createClick("increment");
-		failed.update.mockRejectedValueOnce(new Error("Update failed"));
+		const pending = createDeferred<unknown>();
+		failed.update.mockReturnValueOnce(pending.promise);
 
-		await collect(failed.interaction);
+		const update = collect(failed.interaction);
+		await vi.waitFor(() => expect(failed.update).toHaveBeenCalledOnce());
+		expect(store.read()).toEqual({ value: 1 });
+		pending.reject(new Error("Update failed"));
+		await update;
 
-		expect(store.read()).toEqual({ value: 0 });
+		expect(store.read()).toEqual({ value: 1 });
 		const retry = createClick("reset");
 		await collect(retry.interaction);
 		expect(retry.update).toHaveBeenCalledTimes(1);
 	});
 
-	it("routes overlapping clicks against the last successful state", async () => {
-		const { collect, store } = mount([INCREMENT]);
-		const release = createDeferred<unknown>();
-		const first = createClick("increment");
-		first.update.mockReturnValueOnce(release.promise);
-		const second = createClick("increment");
-
-		const firstHandled = collect(first.interaction);
-		await vi.waitFor(() => expect(first.update).toHaveBeenCalledOnce());
-		const secondHandled = collect(second.interaction);
-		release.resolve({ resource: { message: { attachments: new Collection() } } });
-		await Promise.all([firstHandled, secondHandled]);
-
-		expect(store.read()).toEqual({ value: 2 });
-	});
-
-	it("runs an async button handler from its snapshot through its update", async () => {
-		const lookup = createDeferred<void>();
-		const started = vi.fn();
-		const delayed = createButton<Counter>({
-			id: "delayed",
-			onClick: async (ctx) => {
-				started();
-				await lookup.promise;
-				await ctx.update({ value: ctx.state.value + 1 });
-			},
-		});
-		const { collect, store } = mount([delayed, INCREMENT]);
-		const first = collect(createClick(delayed.id).interaction);
-		await vi.waitFor(() => expect(started).toHaveBeenCalledOnce());
-		const second = collect(createClick(INCREMENT.id).interaction);
-		lookup.resolve(undefined);
-		await Promise.all([first, second]);
-
-		expect(store.read()).toEqual({ value: 2 });
-	});
-
-	it("handles a second click while a modal handler still awaits submission", async () => {
-		const prompt = createDeferred<void>();
-		const opened = vi.fn(() => prompt.promise);
+	it("handles a second click and stop while a handler awaits the public modal prompt", async () => {
+		const submission = createDeferred<ModalSubmitInteraction>();
+		const awaitModalSubmit = vi.fn(() => submission.promise);
 		const modal = createButton<Counter>({
 			id: "modal",
-			onClick: (ctx) => {
-				releaseInteractiveMessage(ctx);
-				return opened();
+			onClick: async ({ interaction }) => {
+				await promptModal(interaction, {
+					build: () =>
+						new ModalBuilder()
+							.setCustomId("test-modal")
+							.setTitle("Edit")
+							.addLabelComponents((label) =>
+								label
+									.setLabel("Name")
+									.setTextInputComponent(
+										new TextInputBuilder().setCustomId("name").setStyle(TextInputStyle.Short),
+									),
+							),
+					read: () => undefined,
+				});
 			},
 		});
-		const { collect, store } = mount([modal, INCREMENT]);
+		const onEnd = vi.fn();
+		const { collect, handle, store } = mount([modal, INCREMENT], { value: 0 }, [], onEnd);
 
-		const waiting = collect(createClick(modal.id).interaction);
-		await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce());
+		const waiting = collect({
+			...createClick(modal.id).interaction,
+			showModal: vi.fn(async () => undefined),
+			awaitModalSubmit,
+		});
+		await vi.waitFor(() => expect(awaitModalSubmit).toHaveBeenCalledOnce());
 		const click = createClick(INCREMENT.id);
 		const handled = collect(click.interaction);
 		try {
 			await vi.waitFor(() => expect(click.update).toHaveBeenCalledOnce());
 			expect(store.read()).toEqual({ value: 1 });
+			handle.stop();
+			await vi.waitFor(() => expect(onEnd).toHaveBeenCalledOnce());
 		} finally {
-			prompt.resolve(undefined);
+			submission.resolve({} as ModalSubmitInteraction);
 			await Promise.all([waiting, handled]);
 		}
 	});
@@ -479,20 +476,18 @@ describe("mountInteractiveMessageCollector", () => {
 				undefined,
 				{ view, layout: "v2", attachments: before },
 			);
-			const release = createDeferred<unknown>();
 			const first = createClick(INCREMENT.id, OWNER_ID, before);
-			first.update.mockReturnValueOnce(release.promise);
-			const firstHandled = collect(first.interaction);
-			await vi.waitFor(() => expect(first.update).toHaveBeenCalledOnce());
+			first.update.mockResolvedValueOnce({ resource: { message: { attachments: after } } });
+			await collect(first.interaction);
+
+			// A later click can still carry a snapshot of the message from before the edit.
 			const second = createClick(INCREMENT.id, OWNER_ID, before);
 			second.update.mockResolvedValueOnce({ resource: { message: { attachments: after } } });
-			const secondHandled = collect(second.interaction);
-			release.resolve({ resource: { message: { attachments: after } } });
-			await Promise.all([firstHandled, secondHandled]);
+			await collect(second.interaction);
 
 			if (removed) {
 				expect(second.update).not.toHaveBeenCalled();
-				expect(store.read()).toEqual({ value: 1 });
+				expect(store.read()).toEqual({ value: 2 });
 				expect(logger.error).toHaveBeenCalledWith(
 					expect.objectContaining({
 						err: expect.objectContaining({ name: MissingAttachmentError.name }),
@@ -507,37 +502,6 @@ describe("mountInteractiveMessageCollector", () => {
 			await end();
 			expect(editReply).toHaveBeenCalledOnce();
 			expect(editReply.mock.lastCall?.[0]).not.toHaveProperty("files");
-		},
-	);
-
-	it.each(["idle", "explicit stop"] as const)(
-		"publishes the committed state once on %s after a pending update",
-		async (reason) => {
-			const onEnd = vi.fn(() => {
-				published.push(store.read().value);
-			});
-			const published: number[] = [];
-			const { collect, end, handle, editReply, store } = mount(
-				[INCREMENT],
-				{ value: 0 },
-				[],
-				onEnd,
-			);
-			const click = createClick(INCREMENT.id);
-			const release = createDeferred<unknown>();
-			click.update.mockReturnValueOnce(release.promise);
-			const handled = collect(click.interaction);
-			await vi.waitFor(() => expect(click.update).toHaveBeenCalledOnce());
-
-			const closing = reason === "idle" ? end() : handle.stop();
-			const publishedDuringEdit = [...published];
-			release.resolve({ resource: { message: { attachments: new Collection() } } });
-			await Promise.all([handled, closing]);
-			await vi.waitFor(() => expect(onEnd).toHaveBeenCalledOnce());
-
-			expect(published).toEqual([1]);
-			expect(publishedDuringEdit).toEqual([]);
-			expect(editReply).toHaveBeenCalledTimes(reason === "idle" ? 1 : 0);
 		},
 	);
 

@@ -7,8 +7,12 @@ import {
 	type SettingsEditorCardChrome,
 	type SettingsEditorEmbedsChrome,
 } from "@/discord/components/settings-editor/settings-editor.view";
+import { fieldButtonId } from "@/discord/components/settings-editor/settings-editor-card.view";
 import { textFieldValue } from "@/discord/components/settings-editor/settings-editor-field-values";
 import type { SettingsEditorField } from "@/discord/components/settings-editor/settings-editor-fields";
+import type { RenderedMessage } from "@/discord/view/render-view";
+import { ViewLimitError } from "@/discord/view/view-errors";
+import { MAX_V2_TEXT_CHARACTERS } from "@/discord/view/view-limits";
 import { ValidationError } from "@/errors/business-error";
 import type { Locale } from "@/i18n/locale";
 import type { Translator } from "@/i18n/translator";
@@ -64,10 +68,11 @@ function createClick(customId: string) {
 interface MountOptions {
 	readonly onWritten: () => Promise<void>;
 	readonly logger: Logger;
+	readonly chrome?: SettingsEditorCardChrome<Subject, never>;
 }
 
 /**
- * Mount a one-field embeds-layout editor and expose its collector and store.
+ * Mount a one-field editor and expose its collector and store.
  */
 async function mountTestEditor(options: MountOptions) {
 	const response = {
@@ -85,14 +90,14 @@ async function mountTestEditor(options: MountOptions) {
 		})),
 	};
 	const handlers = new Map<string, (arg: unknown) => unknown>();
-	const editReply = vi.fn(async () => response);
+	const editReply = vi.fn(async (_payload: RenderedMessage) => response);
 	const interaction = {
 		user: { id: OWNER },
 		client: { user: { displayAvatarURL: () => "https://cdn.example.test/bot.png" } },
 		editReply,
 	} as unknown as Parameters<typeof mountSettingsEditor>[0];
 
-	const chrome: SettingsEditorEmbedsChrome<Subject, never> = {
+	const embeds: SettingsEditorEmbedsChrome<Subject, never> = {
 		titleKey: "screen.title",
 		selectPlaceholderKey: "screen.placeholder",
 		// Rendered unconditionally, so the reset button — the shortest path to
@@ -112,7 +117,7 @@ async function mountTestEditor(options: MountOptions) {
 			assets: [],
 		}),
 		reset: async () => ({ subject: { name: "after" }, assets: [] }),
-		chrome,
+		chrome: options.chrome ?? embeds,
 		onWritten: options.onWritten,
 		translator,
 		locale: LOCALE,
@@ -122,6 +127,8 @@ async function mountTestEditor(options: MountOptions) {
 
 	return {
 		screen,
+		editReply,
+		end: () => handlers.get("end")?.(undefined),
 		collect: (clicked: unknown) => handlers.get("collect")?.(clicked),
 	};
 }
@@ -187,6 +194,74 @@ it("uses the last saved subject even when Discord rejected its modal response", 
 	expect(second.update).toHaveBeenCalledOnce();
 	expect(screen.store.read().subject.name).toBe("before/first/second");
 });
+
+it.each(["rendering", "delivery"] as const)(
+	"disables the last displayed settings card when the next screen fails during %s",
+	async (failure) => {
+		const onWritten = vi.fn(async () => undefined);
+		const logger = createFakeLogger();
+		const { screen, collect, end, editReply } = await mountTestEditor({
+			onWritten,
+			logger,
+			chrome: {
+				layout: "card",
+				titleKey: "screen.title",
+				preview: ({ subject }) => [
+					{
+						type: "text",
+						content:
+							failure === "rendering" && subject.name === "before/saved"
+								? "x".repeat(MAX_V2_TEXT_CHARACTERS + 1)
+								: subject.name,
+					},
+				],
+				filesOf: () => [],
+			},
+		});
+		const submission = modalSubmission("saved");
+		submission.update.mockRejectedValueOnce(new ValidationError("Discord refused the response"));
+		const field = fieldButtonId(IDS, "name");
+
+		await collect({
+			...createClick(field).interaction,
+			showModal: vi.fn(async () => undefined),
+			awaitModalSubmit: async () => submission,
+		});
+		expect(onWritten).toHaveBeenCalledOnce();
+		expect(screen.store.read().subject.name).toBe("before/saved");
+		expect(submission.update).toHaveBeenCalledTimes(failure === "delivery" ? 1 : 0);
+		expect(logger.error).toHaveBeenCalledWith(
+			expect.objectContaining({
+				err: expect.objectContaining(
+					failure === "rendering"
+						? { name: ViewLimitError.name }
+						: { message: "Discord refused the response" },
+				),
+			}),
+			"Failed to update interactive message",
+		);
+
+		await end();
+
+		expect(editReply).toHaveBeenCalledTimes(2);
+		const ended = editReply.mock.lastCall?.[0];
+		const blocks = ended?.components.flatMap((component) => {
+			const json = component.toJSON();
+			return json.type === ComponentType.Container ? json.components : [];
+		});
+		expect(blocks).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ type: ComponentType.TextDisplay, content: "before" }),
+				expect.objectContaining({
+					type: ComponentType.Section,
+					accessory: expect.objectContaining({ custom_id: field, disabled: true }),
+				}),
+			]),
+		);
+		expect(ended).not.toHaveProperty("files");
+		expect(ended).not.toHaveProperty("attachments");
+	},
+);
 
 describe("mountSettingsEditor: onWritten's failure after a successful write", () => {
 	/**

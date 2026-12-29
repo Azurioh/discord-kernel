@@ -4,16 +4,12 @@ import type {
 	ModalMessageModalSubmitInteraction,
 } from "discord.js";
 import type { Clock } from "@/clock";
-import {
-	commitInteractiveMessage,
-	releaseInteractiveMessage,
-} from "@/discord/components/interactive-message/commit-interactive-message";
 import type {
 	InteractiveMessageHandle,
 	InteractiveSelect,
 	InteractiveView,
 } from "@/discord/components/interactive-message/interactive-message-collector";
-import { mountInteractiveMessage } from "@/discord/components/interactive-message/mount-interactive-message";
+import { mountInteractiveMessageWithUpdate } from "@/discord/components/interactive-message/mount-interactive-message";
 import type { StateStore } from "@/discord/components/interactive-message/state-store";
 import {
 	popLevel,
@@ -351,7 +347,7 @@ export async function mountSettingsEditor<S, A, F extends string>(
 			});
 			return;
 		}
-		const pendingSubmission = promptEditorFieldValue(
+		const submission = await promptEditorFieldValue(
 			ctx.interaction,
 			field,
 			options.currentValue(ctx.state.subject, fieldKey),
@@ -359,22 +355,18 @@ export async function mountSettingsEditor<S, A, F extends string>(
 			locale,
 			options.logger,
 		);
-		releaseInteractiveMessage(ctx);
-		const submission = await pendingSubmission;
 		if (submission === null) {
 			return;
 		}
 
-		await commitInteractiveMessage({
-			context: ctx,
-			interaction: submission.interaction,
-			next: (state) =>
-				applyChange(
-					state,
-					() => options.save(state.subject, fieldKey, submission),
-					fieldNotice(field, submission),
-				),
-		});
+		// A modal can outlive clicks that change the subject, so read it at submit time.
+		const state = screen.store.read();
+		const next = await applyChange(
+			state,
+			() => options.save(state.subject, fieldKey, submission),
+			fieldNotice(field, submission),
+		);
+		await screen.update({ interaction: submission.interaction, next });
 	}
 
 	/**
@@ -387,7 +379,7 @@ export async function mountSettingsEditor<S, A, F extends string>(
 		ctx: EditorTriggerContext<SettingsEditorState<S, A>>,
 		group: SettingsEditorGroupField<F>,
 	): Promise<void> {
-		const pendingSubmission = promptEditorGroupValue(
+		const prompt = await promptEditorGroupValue(
 			ctx.interaction,
 			group,
 			(memberKey) => options.currentValue(ctx.state.subject, memberKey),
@@ -396,8 +388,6 @@ export async function mountSettingsEditor<S, A, F extends string>(
 			locale,
 			options.logger,
 		);
-		releaseInteractiveMessage(ctx);
-		const prompt = await pendingSubmission;
 		if (prompt === null) {
 			return;
 		}
@@ -409,18 +399,15 @@ export async function mountSettingsEditor<S, A, F extends string>(
 			return;
 		}
 
-		await commitInteractiveMessage({
-			context: ctx,
-			interaction: prompt.interaction,
-			next: (state) =>
-				applyChange(
-					state,
-					() => saveGroup(state.subject, group.key, prompt.values, prompt.interaction),
-					translator.translate(locale, SETTINGS_EDITOR_MESSAGES.fieldSaved, {
-						field: translator.translate(locale, group.labelKey),
-					}),
-				),
-		});
+		const state = screen.store.read();
+		const next = await applyChange(
+			state,
+			() => saveGroup(state.subject, group.key, prompt.values, prompt.interaction),
+			translator.translate(locale, SETTINGS_EDITOR_MESSAGES.fieldSaved, {
+				field: translator.translate(locale, group.labelKey),
+			}),
+		);
+		await screen.update({ interaction: prompt.interaction, next });
 	}
 
 	const buttons = createEditorButtons<S, A>(ids, translator, locale, {
@@ -429,19 +416,14 @@ export async function mountSettingsEditor<S, A, F extends string>(
 		// that carries it out are deliberately two different ones.
 		onReset: (clickCtx) =>
 			clickCtx.update({ ...clickCtx.state, confirming: SETTINGS_EDITOR_RESET_CONFIRMING }),
-		onConfirmReset: (clickCtx) =>
-			commitInteractiveMessage({
-				context: clickCtx,
-				interaction: clickCtx.interaction,
-				next: async (state) => {
-					const next = await applyChange(
-						state,
-						() => options.reset(state.subject),
-						translator.translate(locale, SETTINGS_EDITOR_MESSAGES.resetDone),
-					);
-					return { ...next, confirming: null };
-				},
-			}),
+		onConfirmReset: async ({ state, update }) => {
+			const next = await applyChange(
+				state,
+				() => options.reset(state.subject),
+				translator.translate(locale, SETTINGS_EDITOR_MESSAGES.resetDone),
+			);
+			await update({ ...next, confirming: null });
+		},
 		onCancelReset: (clickCtx) =>
 			clickCtx.update({
 				...clickCtx.state,
@@ -589,7 +571,7 @@ export async function mountSettingsEditor<S, A, F extends string>(
 	// the editor depends on: `mountInteractiveMessage` routes to the first match.
 	const allButtons = [...buttons.all, ...fieldButtons, ...(options.buttons ?? [])];
 
-	return mountInteractiveMessage<SettingsEditorState<S, A>>(interaction, {
+	const screen = await mountInteractiveMessageWithUpdate<SettingsEditorState<S, A>>(interaction, {
 		initialState: {
 			subject: options.initial.subject,
 			assets: options.initial.assets,
@@ -603,6 +585,7 @@ export async function mountSettingsEditor<S, A, F extends string>(
 		ownerId: interaction.user.id,
 		logger: options.logger,
 	});
+	return { ...screen.handle, store: screen.store };
 }
 
 /**

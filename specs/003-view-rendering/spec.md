@@ -106,11 +106,15 @@ components, in order, with buttons disabled when the state disables them.
 2. **Given** a file component naming an attachment, **When** the view is sent with that file,
    **Then** the file appears inline as a file component.
 3. **Given** a file component naming an attachment that is not sent with the message, **When**
-   the view is sent, **Then** the kernel refuses it before calling Discord, naming the missing file.
+   the view is sent, **Then** the kernel refuses it, naming the missing file. The refusal precedes
+   any Discord call except a persistent paginator's click acknowledgment, which may precede
+   validation. The paginator sends no message edit.
 4. **Given** a section whose accessory is a button bound to the message state, **When** the state
    disables the button, **Then** the rendered button is disabled.
 5. **Given** a view that exceeds a Discord limit (component count, total text length), **When** it
-   is rendered, **Then** the kernel refuses it before calling Discord, naming the limit exceeded.
+   is rendered, **Then** the kernel refuses it, naming the limit exceeded. The refusal precedes
+   any Discord call except a persistent paginator's click acknowledgment, which may precede
+   validation. The paginator sends no message edit.
 
 ---
 
