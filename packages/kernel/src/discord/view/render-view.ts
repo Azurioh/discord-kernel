@@ -4,6 +4,7 @@ import {
 	type EmbedBuilder,
 	type JSONEncodable,
 	MessageFlags,
+	type MessageFlagsBitField,
 	type MessageMentionOptions,
 } from "discord.js";
 import { type MessageUpload, planMessageAttachments } from "@/discord/ui/message-attachments";
@@ -12,6 +13,7 @@ import { type CompileContext, compileViewRow } from "@/discord/view/compile-view
 import { validateView } from "@/discord/view/validate-view";
 import type { View } from "@/discord/view/view";
 import { ViewLayoutSwitchError } from "@/discord/view/view-errors";
+import type { ViewLayout } from "@/discord/view/view-layout";
 
 /** How a view is rendered. `state` is required exactly when the view's controls read one. */
 export type RenderOptions<S> = ([S] extends [never]
@@ -24,7 +26,7 @@ export type RenderOptions<S> = ([S] extends [never]
 	/** The message's current attachments, for an edit and for `file` node checks. */
 	readonly attachments?: readonly Attachment[];
 	/** The layout of the message being updated; `"v2"` refuses a V1 view. */
-	readonly previous?: "v1" | "v2";
+	readonly previous?: ViewLayout;
 };
 
 /** A rendered view, assignable to the options of reply, editReply, followUp and update. */
@@ -45,6 +47,15 @@ export interface RenderedMessage {
  */
 export interface RenderedReply extends Omit<RenderedMessage, "flags"> {
 	flags?: readonly (MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral)[];
+}
+
+/**
+ * Read the layout from a message whose view may have been sent by another process.
+ * @param flags - The flags of the existing Discord message.
+ * @returns The layout to use when rendering its next view.
+ */
+export function messageViewLayout(flags: Readonly<MessageFlagsBitField>): ViewLayout {
+	return flags.has(MessageFlags.IsComponentsV2) ? "v2" : "v1";
 }
 
 /** The flags a layout and an ephemeral request add up to, left out when there are none. */
@@ -97,6 +108,9 @@ export function renderView<S = never>(view: View<S>, options: RenderOptions<S>):
 
 	if (view.components !== undefined) {
 		return {
+			// Discord requires legacy content and embeds to be cleared on upgrade.
+			// discord.js itself serializes null content as an empty string.
+			...(options.previous === "v1" ? { content: "", embeds: [] } : {}),
 			components: view.components
 				.filter((component) => component !== null)
 				.map((component) => compileV2Component(component, context)),
@@ -105,8 +119,9 @@ export function renderView<S = never>(view: View<S>, options: RenderOptions<S>):
 			...flagsOf(true, ephemeral),
 		};
 	}
+	const content = view.content ?? (options.previous === "v1" ? "" : undefined);
 	return {
-		...(view.content === undefined ? {} : { content: view.content }),
+		...(content === undefined ? {} : { content }),
 		embeds: [...(view.embeds ?? [])],
 		components: (view.rows ?? [])
 			.filter((row) => row !== null)

@@ -1,6 +1,5 @@
 export {
 	COLLECTOR_IDLE_MS,
-	type DisabledInteractiveMessageComponents,
 	type InteractiveMessageCollectorDeps,
 	type InteractiveMessageHandle,
 	type InteractiveSelect,
@@ -8,8 +7,6 @@ export {
 	mountInteractiveMessageCollector,
 	type SelectComponentContext,
 } from "@/discord/components/interactive-message/interactive-message-collector";
-export type { InteractiveMessagePayload } from "@/discord/components/interactive-message/interactive-message-payload";
-export { toMessageEditOptions } from "@/discord/components/interactive-message/message-edit-options";
 export {
 	type InteractiveMessageOptions,
 	mountInteractiveMessage,
@@ -18,3 +15,4 @@ export {
 	createStateStore,
 	type StateStore,
 } from "@/discord/components/interactive-message/state-store";
+export type { View } from "@/discord/view/view";

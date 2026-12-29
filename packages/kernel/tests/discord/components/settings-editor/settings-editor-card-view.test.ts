@@ -1,12 +1,6 @@
-import type {
-	ActionRowBuilder,
-	ContainerBuilder,
-	MessageActionRowComponentBuilder,
-} from "discord.js";
 import { ComponentType } from "discord.js";
 import { describe, expect, it, vi } from "vitest";
 import { fixedClock } from "@/clock";
-import type { InteractiveMessagePayload } from "@/discord/components/interactive-message/interactive-message-payload";
 import type { SettingsEditorLevel } from "@/discord/components/settings-editor/navigation";
 import { ROOT_LEVEL_KEY } from "@/discord/components/settings-editor/navigation";
 import {
@@ -25,6 +19,7 @@ import { SETTINGS_EDITOR_MESSAGES } from "@/discord/i18n";
 import { type Button, createButton } from "@/discord/interaction/button";
 import type { Locale } from "@/i18n/locale";
 import type { Translator } from "@/i18n/translator";
+import { asV2View, type ComponentJson, renderedComponents } from "../../../support/view-parts";
 
 const IDS = editorComponentIds("test");
 const LOCALE: Locale = "en";
@@ -74,31 +69,26 @@ function state(
 	};
 }
 
-interface BlockJson {
-	readonly type: ComponentType;
-	readonly content?: string;
-	readonly custom_id?: string;
-	readonly disabled?: boolean;
-	readonly accessory?: BlockJson;
-	readonly components?: BlockJson[];
-}
-
-function containerBlocks(container: { toJSON(): { components: BlockJson[] } }): BlockJson[] {
-	return container.toJSON().components;
-}
+type BlockJson = ComponentJson;
 
 /**
- * `createCardEditorView` always renders the "card" layout — it has no embeds
- * branch to switch to — so every assertion below narrows once here rather
- * than guarding the discriminant at each call site.
+ * What a card screen renders, through `renderView`: the container's own
+ * children (`blocks`) and the rows beside it (`controls`).
  */
-function asCard<S>(
-	payload: InteractiveMessagePayload<S>,
-): Extract<InteractiveMessagePayload<S>, { layout: "card" }> {
-	if (payload.layout !== "card") {
-		throw new Error("expected the card editor view to render its card layout");
+function rendered(
+	view: ReturnType<typeof makeView>,
+	shown: SettingsEditorState<string, never>,
+	disabled = false,
+): { blocks: readonly BlockJson[]; controls: readonly BlockJson[] } {
+	const [container, ...controls] = renderedComponents(
+		asV2View(view.render(shown)),
+		shown,
+		disabled,
+	);
+	if (container?.type !== ComponentType.Container) {
+		throw new Error("expected the card editor view to render its container first");
 	}
-	return payload;
+	return { blocks: container.components ?? [], controls };
 }
 
 /**
@@ -117,8 +107,8 @@ function expectOneButtonRow(
 }
 
 /** The custom ids of every button in one rendered `ActionRow`. */
-function idsOf(row: ActionRowBuilder<MessageActionRowComponentBuilder>): (string | undefined)[] {
-	return (row.toJSON().components as { custom_id?: string }[]).map((c) => c.custom_id);
+function idsOf(row: BlockJson): (string | undefined)[] {
+	return (row.components ?? []).map((c) => c.custom_id);
 }
 
 /**
@@ -142,7 +132,7 @@ function makeButtons(hasOverrides: boolean | undefined): {
 		layout: "card",
 		titleKey: "screen.title",
 		...(hasOverrides === undefined ? {} : { hasOverrides: () => hasOverrides }),
-		preview: () => [{ kind: "text", content: "preview" }],
+		preview: () => [{ type: "text", content: "preview" }],
 		filesOf: () => [],
 	};
 	return { buttons, chrome };
@@ -189,16 +179,16 @@ describe("createCardEditorView", () => {
 		 */
 		it("leaves the outer row empty when nothing is customised", () => {
 			const view = makeView(undefined, new Map(), false);
-			const payload = asCard(view.render(state([ROOT_LEVEL_KEY])));
+			const payload = rendered(view, state([ROOT_LEVEL_KEY]));
 
-			expect(payload.controls ?? []).toEqual([]);
+			expect(payload.controls).toEqual([]);
 		});
 
 		it("is present in the outer row once there is something to reset", () => {
 			const view = makeView(undefined, new Map(), true);
-			const payload = asCard(view.render(state([ROOT_LEVEL_KEY])));
+			const payload = rendered(view, state([ROOT_LEVEL_KEY]));
 
-			const controlIds = (payload.controls ?? []).flatMap((row) => idsOf(row));
+			const controlIds = payload.controls.flatMap((row) => idsOf(row));
 			expect(controlIds).toEqual([IDS.reset]);
 		});
 
@@ -210,20 +200,20 @@ describe("createCardEditorView", () => {
 		 */
 		it("leaves the outer row empty when the chrome declares no hasOverrides at all", () => {
 			const view = makeView(undefined, new Map(), undefined);
-			const payload = asCard(view.render(state([ROOT_LEVEL_KEY])));
+			const payload = rendered(view, state([ROOT_LEVEL_KEY]));
 
-			expect(payload.controls ?? []).toEqual([]);
+			expect(payload.controls).toEqual([]);
 		});
 	});
 
 	describe("the screen's own controls", () => {
 		it("render outside the container, not as one of its blocks", () => {
 			const view = makeView(undefined, new Map(), true);
-			const payload = asCard(view.render(state([ROOT_LEVEL_KEY])));
+			const payload = rendered(view, state([ROOT_LEVEL_KEY]));
 
 			// Not part of the card at all: the container's own blocks end with its
 			// preview and signature, no button row among them.
-			const blocks = containerBlocks(payload.card.apply(state([ROOT_LEVEL_KEY])));
+			const { blocks } = payload;
 			expect(blocks.some((block) => block.type === ComponentType.ActionRow)).toBe(false);
 
 			// They are their own top-level row instead.
@@ -236,7 +226,7 @@ describe("createCardEditorView", () => {
 				{ key: "deep", titleKey: "deep.title", fields: [] },
 			];
 			const view = makeView(levels, new Map(), true);
-			const payload = asCard(view.render(state([ROOT_LEVEL_KEY, "deep"])));
+			const payload = rendered(view, state([ROOT_LEVEL_KEY, "deep"]));
 
 			expect(payload.controls?.[0] && idsOf(payload.controls[0])).toEqual([IDS.reset, IDS.back]);
 		});
@@ -245,21 +235,19 @@ describe("createCardEditorView", () => {
 	describe("neutralising the screen", () => {
 		it("disables every control on the card and on the outer row alike", () => {
 			const view = makeView(undefined, new Map(), true);
-			// The card layout's `disabledControls` always hands back its container
-			// and outer row together in one `components` list — see its own doc on
-			// `DisabledInteractiveMessageComponents`.
-			const disabled = view.disabledControls(state([ROOT_LEVEL_KEY])) as {
-				readonly components: readonly (
-					| ContainerBuilder
-					| ActionRowBuilder<MessageActionRowComponentBuilder>
-				)[];
-			};
+			// The ended render hands back the container and the outer row together,
+			// every control disabled: `renderView(..., { disabled: true })`.
+			const disabled = renderedComponents(
+				view.render(state([ROOT_LEVEL_KEY])),
+				state([ROOT_LEVEL_KEY]),
+				true,
+			);
 
-			const [container, ...rows] = disabled.components;
+			const [container, ...rows] = disabled;
 			expect(container).toBeDefined();
 			expect(rows).toHaveLength(1);
-			const outerRow = rows[0] as ActionRowBuilder<MessageActionRowComponentBuilder>;
-			for (const control of outerRow.toJSON().components as { disabled?: boolean }[]) {
+			const outerRow = rows[0];
+			for (const control of outerRow?.components ?? []) {
 				expect(control.disabled).toBe(true);
 			}
 		});
@@ -273,8 +261,7 @@ describe("createCardEditorView", () => {
 
 		it("renders its entries as one row, not as sections", () => {
 			const view = makeView(levels, fieldButtonsFor(fields), false);
-			const payload = asCard(view.render(state([ROOT_LEVEL_KEY, "flat"])));
-			const blocks = containerBlocks(payload.card.apply(state([ROOT_LEVEL_KEY, "flat"])));
+			const { blocks } = rendered(view, state([ROOT_LEVEL_KEY, "flat"]));
 
 			expectOneButtonRow(blocks, fields);
 		});
@@ -291,8 +278,7 @@ describe("createCardEditorView", () => {
 				{ key: "flat", titleKey: "flat.title", fields: manyFields, entryLayout: "buttons" },
 			];
 			const view = makeView(manyLevels, fieldButtonsFor(manyFields), false);
-			const payload = asCard(view.render(state([ROOT_LEVEL_KEY, "flat"])));
-			const blocks = containerBlocks(payload.card.apply(state([ROOT_LEVEL_KEY, "flat"])));
+			const { blocks } = rendered(view, state([ROOT_LEVEL_KEY, "flat"]));
 
 			const rows = blocks.filter((block) => block.type === ComponentType.ActionRow);
 			expect(rows).toHaveLength(2);
@@ -327,8 +313,7 @@ describe("createCardEditorView", () => {
 				DRESSING,
 			);
 
-			const payload = asCard(view.render(state([ROOT_LEVEL_KEY])));
-			const blocks = containerBlocks(payload.card.apply(state([ROOT_LEVEL_KEY])));
+			const { blocks } = rendered(view, state([ROOT_LEVEL_KEY]));
 
 			expectOneButtonRow(blocks, fields);
 		});
@@ -340,8 +325,7 @@ describe("createCardEditorView", () => {
 
 		it("still renders its entries as sections", () => {
 			const view = makeView(levels, fieldButtonsFor(fields), false);
-			const payload = asCard(view.render(state([ROOT_LEVEL_KEY, "flat"])));
-			const blocks = containerBlocks(payload.card.apply(state([ROOT_LEVEL_KEY, "flat"])));
+			const { blocks } = rendered(view, state([ROOT_LEVEL_KEY, "flat"]));
 
 			const sections = blocks.filter((block) => block.type === ComponentType.Section);
 			expect(sections).toHaveLength(fields.length);
@@ -450,8 +434,7 @@ describe("createCardEditorView", () => {
 			const extra = createButton<SettingsEditorState<string, never>>({ id: "extra", label: "x" });
 			const view = makeViewWithEntryActions(() => [extra]);
 			const shown = state([ROOT_LEVEL_KEY, "flat"]);
-			const payload = asCard(view.render(shown));
-			const blocks = containerBlocks(payload.card.apply(shown));
+			const { blocks } = rendered(view, shown);
 
 			const row = blocks.find((block) => block.type === ComponentType.ActionRow);
 			expect(row?.components?.map((c) => c.custom_id)).toEqual([
@@ -479,8 +462,7 @@ describe("createCardEditorView", () => {
 				s.confirming === "remove" ? [confirm, cancel] : [],
 			);
 			const shown = state([ROOT_LEVEL_KEY, "flat"], { confirming: "remove" });
-			const payload = asCard(view.render(shown));
-			const blocks = containerBlocks(payload.card.apply(shown));
+			const { blocks } = rendered(view, shown);
 
 			const row = blocks.find((block) => block.type === ComponentType.ActionRow);
 			expect(row?.components?.map((c) => c.custom_id)).toEqual(["confirm", "cancel"]);
@@ -531,8 +513,8 @@ describe("createCardEditorView", () => {
 				displayValue,
 			);
 			const shown = state([ROOT_LEVEL_KEY], { subject: "subject-1" });
-			return containerBlocks(asCard(view.render(shown)).card.apply(shown))
-				.filter((block) => block.type === ComponentType.Section)
+			return rendered(view, shown)
+				.blocks.filter((block) => block.type === ComponentType.Section)
 				.map((block) => block.components?.[0]?.content ?? "");
 		}
 

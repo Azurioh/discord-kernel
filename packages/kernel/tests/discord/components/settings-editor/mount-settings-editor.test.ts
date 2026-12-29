@@ -1,18 +1,24 @@
 import { Collection, ComponentType, EmbedBuilder } from "discord.js";
 import { describe, expect, it, vi } from "vitest";
 import { fixedClock } from "@/clock";
+import * as interactiveMount from "@/discord/components/interactive-message/mount-interactive-message-with-update";
 import { mountSettingsEditor } from "@/discord/components/settings-editor/mount-settings-editor";
 import {
 	editorComponentIds,
 	type SettingsEditorCardChrome,
 	type SettingsEditorEmbedsChrome,
 } from "@/discord/components/settings-editor/settings-editor.view";
+import { fieldButtonId } from "@/discord/components/settings-editor/settings-editor-card.view";
 import { textFieldValue } from "@/discord/components/settings-editor/settings-editor-field-values";
 import type { SettingsEditorField } from "@/discord/components/settings-editor/settings-editor-fields";
+import type { RenderedMessage } from "@/discord/view/render-view";
+import { ViewLimitError } from "@/discord/view/view-errors";
+import { MAX_V2_TEXT_CHARACTERS } from "@/discord/view/view-limits";
 import { ValidationError } from "@/errors/business-error";
 import type { Locale } from "@/i18n/locale";
 import type { Translator } from "@/i18n/translator";
 import type { Logger } from "@/logger";
+import { createDeferred } from "../../../support/deferred";
 import { createFakeLogger } from "../../../support/fake-logger";
 
 const OWNER = "admin-1";
@@ -27,9 +33,9 @@ interface Subject {
 	readonly name: string;
 }
 
-type Field = "name";
+type Field = "name" | "details";
 
-const FIELDS: readonly SettingsEditorField<Field>[] = [
+const FIELDS = [
 	{
 		key: "name",
 		labelKey: "field.label",
@@ -38,6 +44,10 @@ const FIELDS: readonly SettingsEditorField<Field>[] = [
 		style: "short",
 		maxLength: 100,
 	},
+] as const satisfies readonly SettingsEditorField<Field>[];
+
+const GROUP_FIELDS: readonly SettingsEditorField<Field>[] = [
+	{ key: "details", labelKey: "group.label", hintKey: "group.hint", kind: "group", fields: FIELDS },
 ];
 
 function noAttachments(): Collection<string, { name: string }> {
@@ -46,7 +56,7 @@ function noAttachments(): Collection<string, { name: string }> {
 
 /** A click on one of the editor's own buttons, by custom id. */
 function createClick(customId: string) {
-	const update = vi.fn(async () => undefined);
+	const update = vi.fn(async () => ({ resource: { message: { attachments: new Collection() } } }));
 	return {
 		update,
 		interaction: {
@@ -63,16 +73,18 @@ function createClick(customId: string) {
 interface MountOptions {
 	readonly onWritten: () => Promise<void>;
 	readonly logger: Logger;
+	readonly chrome?: SettingsEditorCardChrome<Subject, never>;
+	readonly group?: boolean;
+	readonly beforeSave?: () => Promise<void>;
+	readonly preview?: SettingsEditorEmbedsChrome<Subject, never>["preview"];
 }
 
 /**
- * Mount a minimal, one-field embeds-layout editor — just enough to drive
- * `applyChange` through the reset button, the shortest path to it — and hand
- * back the collector's `collect` plus the store the screen writes state
- * through.
+ * Mount a one-field editor and expose its collector and store.
  */
 async function mountTestEditor(options: MountOptions) {
 	const response = {
+		attachments: noAttachments(),
 		createMessageComponentCollector: vi.fn(() => ({
 			on: (event: string, handler: (arg: unknown) => unknown) => {
 				handlers.set(event, handler);
@@ -86,31 +98,45 @@ async function mountTestEditor(options: MountOptions) {
 		})),
 	};
 	const handlers = new Map<string, (arg: unknown) => unknown>();
-	const editReply = vi.fn(async () => response);
+	const editReply = vi.fn(async (_payload: RenderedMessage) => response);
+	const fetchReply = vi.fn(async () => response);
 	const interaction = {
 		user: { id: OWNER },
 		client: { user: { displayAvatarURL: () => "https://cdn.example.test/bot.png" } },
 		editReply,
+		fetchReply,
 	} as unknown as Parameters<typeof mountSettingsEditor>[0];
 
-	const chrome: SettingsEditorEmbedsChrome<Subject, never> = {
+	const embeds: SettingsEditorEmbedsChrome<Subject, never> = {
 		titleKey: "screen.title",
 		selectPlaceholderKey: "screen.placeholder",
 		// Rendered unconditionally, so the reset button — the shortest path to
 		// `applyChange` — is always on screen to click.
 		hasOverrides: () => true,
-		preview: (state) => new EmbedBuilder().setDescription(state.subject.name),
+		preview: options.preview ?? ((state) => new EmbedBuilder().setDescription(state.subject.name)),
 		filesOf: () => [],
 	};
 
+	const saveName = async ({
+		subject,
+		value,
+	}: {
+		subject: Subject;
+		value: string | null | undefined;
+	}) => {
+		await options.beforeSave?.();
+		return { subject: { name: `${subject.name}/${value}` }, assets: [] };
+	};
 	const screen = await mountSettingsEditor<Subject, never, Field>(interaction, {
 		ids: IDS,
-		fields: FIELDS,
+		fields: options.group ? GROUP_FIELDS : FIELDS,
 		initial: { subject: { name: "before" }, assets: [] },
 		currentValue: () => textFieldValue(null),
-		save: async (subject) => ({ subject, assets: [] }),
+		save: (subject, _key, submission) => saveName({ subject, value: submission.value }),
+		saveGroup: (subject, _key, submissions) =>
+			saveName({ subject, value: submissions.name?.value }),
 		reset: async () => ({ subject: { name: "after" }, assets: [] }),
-		chrome,
+		chrome: options.chrome ?? embeds,
 		onWritten: options.onWritten,
 		translator,
 		locale: LOCALE,
@@ -120,6 +146,9 @@ async function mountTestEditor(options: MountOptions) {
 
 	return {
 		screen,
+		editReply,
+		fetchReply,
+		end: () => handlers.get("end")?.(undefined),
 		collect: (clicked: unknown) => handlers.get("collect")?.(clicked),
 	};
 }
@@ -129,6 +158,188 @@ async function resetThroughConfirmation(collect: (clicked: unknown) => unknown):
 	await collect(createClick(IDS.reset).interaction);
 	await collect(createClick(IDS.resetConfirm).interaction);
 }
+
+function fieldSelection(awaitModalSubmit: () => Promise<unknown>, field: Field = "name") {
+	return {
+		customId: IDS.field,
+		user: { id: OWNER },
+		values: [field],
+		isButton: () => false,
+		isAnySelectMenu: () => true,
+		showModal: vi.fn(async () => undefined),
+		awaitModalSubmit,
+	};
+}
+
+function modalSubmission(value: string, fieldId = "value") {
+	const { update } = createClick(IDS.field);
+	return {
+		isFromMessage: () => true,
+		isModalSubmit: () => true,
+		fields: { fields: new Map([[fieldId, {}]]), getTextInputValue: () => value },
+		message: { attachments: noAttachments() },
+		deferUpdate: vi.fn(async () => undefined),
+		update,
+	};
+}
+
+describe.each(["field", "group"] as const)("%s modal saves after closing", (kind) => {
+	it.each(["modal", "save"] as const)(
+		"acknowledges after stopping during the %s",
+		async (stopDuring) => {
+			const pendingSubmit = createDeferred<ReturnType<typeof modalSubmission>>();
+			const pendingSave = createDeferred<void>();
+			const awaitModalSubmit = vi.fn(() => pendingSubmit.promise);
+			const beforeSave = vi.fn(() => pendingSave.promise);
+			const onWritten = vi.fn(async () => undefined);
+			const onEnd = vi.fn();
+			const preview = vi.fn(() => new EmbedBuilder().setDescription("preview"));
+			const mount = interactiveMount.mountInteractiveMessageWithUpdate;
+			const mountSpy = vi.spyOn(interactiveMount, "mountInteractiveMessageWithUpdate");
+			mountSpy.mockImplementationOnce((interaction, options) =>
+				mount(interaction, { ...options, onEnd }),
+			);
+			const { screen, collect, editReply, fetchReply } = await mountTestEditor({
+				onWritten,
+				logger: createFakeLogger(),
+				group: kind === "group",
+				beforeSave,
+				preview,
+			}).finally(() => mountSpy.mockRestore());
+			const response = modalSubmission("written", kind === "field" ? "value" : "name");
+			const saving = collect(
+				fieldSelection(awaitModalSubmit, kind === "field" ? "name" : "details"),
+			);
+
+			try {
+				await vi.waitFor(() => expect(awaitModalSubmit).toHaveBeenCalledOnce());
+				if (stopDuring === "save") {
+					pendingSubmit.resolve(response);
+					await vi.waitFor(() => expect(beforeSave).toHaveBeenCalledOnce());
+				}
+				screen.stop();
+				expect(onEnd).toHaveBeenCalledOnce();
+				expect(response.deferUpdate).not.toHaveBeenCalled();
+			} finally {
+				pendingSubmit.resolve(response);
+				pendingSave.resolve(undefined);
+				await saving;
+			}
+
+			expect(beforeSave).toHaveBeenCalledOnce();
+			expect(onWritten).toHaveBeenCalledOnce();
+			expect(screen.store.read().subject.name).toBe("before/written");
+			expect(response.deferUpdate).toHaveBeenCalledOnce();
+			expect(response.update).not.toHaveBeenCalled();
+			expect(editReply).toHaveBeenCalledOnce();
+			expect(fetchReply).not.toHaveBeenCalled();
+			expect(preview).toHaveBeenCalledOnce();
+			expect(onEnd).toHaveBeenCalledOnce();
+		},
+	);
+});
+
+it("handles a reset while a field modal is open and saves against the reset subject", async () => {
+	const { screen, collect } = await mountTestEditor({
+		onWritten: async () => undefined,
+		logger: createFakeLogger(),
+	});
+	const submission = createDeferred<unknown>();
+	const awaitModalSubmit = vi.fn(() => submission.promise);
+	const pendingModal = collect(fieldSelection(awaitModalSubmit));
+	await vi.waitFor(() => expect(awaitModalSubmit).toHaveBeenCalledOnce());
+	const reset = resetThroughConfirmation(collect);
+	try {
+		await vi.waitFor(() => expect(screen.store.read().subject.name).toBe("after"));
+	} finally {
+		submission.resolve(modalSubmission("submitted"));
+		await Promise.all([reset, pendingModal]);
+	}
+	expect(screen.store.read().subject.name).toBe("after/submitted");
+});
+
+it("uses the last saved subject even when Discord rejected its modal response", async () => {
+	const onWritten = vi.fn(async () => undefined);
+	const { screen, collect } = await mountTestEditor({ onWritten, logger: createFakeLogger() });
+	const first = modalSubmission("first");
+	first.update.mockRejectedValueOnce(new ValidationError("Discord refused the response"));
+	const second = modalSubmission("second");
+
+	await collect(fieldSelection(async () => first));
+	await collect(fieldSelection(async () => second));
+
+	expect(onWritten).toHaveBeenCalledTimes(2);
+	expect(second.update).toHaveBeenCalledOnce();
+	expect(screen.store.read().subject.name).toBe("before/first/second");
+});
+
+it.each(["rendering", "delivery"] as const)(
+	"disables the last displayed settings card when the next screen fails during %s",
+	async (failure) => {
+		const onWritten = vi.fn(async () => undefined);
+		const logger = createFakeLogger();
+		const { screen, collect, end, editReply } = await mountTestEditor({
+			onWritten,
+			logger,
+			chrome: {
+				layout: "card",
+				titleKey: "screen.title",
+				preview: ({ subject }) => [
+					{
+						type: "text",
+						content:
+							failure === "rendering" && subject.name === "before/saved"
+								? "x".repeat(MAX_V2_TEXT_CHARACTERS + 1)
+								: subject.name,
+					},
+				],
+				filesOf: () => [],
+			},
+		});
+		const submission = modalSubmission("saved");
+		submission.update.mockRejectedValueOnce(new ValidationError("Discord refused the response"));
+		const field = fieldButtonId(IDS, "name");
+
+		await collect({
+			...createClick(field).interaction,
+			showModal: vi.fn(async () => undefined),
+			awaitModalSubmit: async () => submission,
+		});
+		expect(onWritten).toHaveBeenCalledOnce();
+		expect(screen.store.read().subject.name).toBe("before/saved");
+		expect(submission.update).toHaveBeenCalledTimes(failure === "delivery" ? 1 : 0);
+		expect(logger.error).toHaveBeenCalledWith(
+			expect.objectContaining({
+				err: expect.objectContaining(
+					failure === "rendering"
+						? { name: ViewLimitError.name }
+						: { message: "Discord refused the response" },
+				),
+			}),
+			"Failed to update interactive message",
+		);
+
+		await end();
+
+		expect(editReply).toHaveBeenCalledTimes(2);
+		const ended = editReply.mock.lastCall?.[0];
+		const blocks = ended?.components.flatMap((component) => {
+			const json = component.toJSON();
+			return json.type === ComponentType.Container ? json.components : [];
+		});
+		expect(blocks).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ type: ComponentType.TextDisplay, content: "before" }),
+				expect.objectContaining({
+					type: ComponentType.Section,
+					accessory: expect.objectContaining({ custom_id: field, disabled: true }),
+				}),
+			]),
+		);
+		expect(ended).not.toHaveProperty("files");
+		expect(ended).not.toHaveProperty("attachments");
+	},
+);
 
 describe("mountSettingsEditor: onWritten's failure after a successful write", () => {
 	/**
@@ -222,6 +433,7 @@ describe("mountSettingsEditor: a card layout's per-entry button icon", () => {
 	/** Mount a minimal card-layout screen and hand back the first render's own container. */
 	async function mountIconScreen() {
 		const response = {
+			attachments: noAttachments(),
 			createMessageComponentCollector: vi.fn(() => ({
 				on: () => undefined,
 				off: () => undefined,
@@ -294,6 +506,7 @@ describe("mountSettingsEditor: a card layout's displayValue hook", () => {
 	it("shows the current value on the card and refreshes it after a write", async () => {
 		const handlers = new Map<string, (arg: unknown) => unknown>();
 		const response = {
+			attachments: noAttachments(),
 			createMessageComponentCollector: vi.fn(() => ({
 				on: (event: string, handler: (arg: unknown) => unknown) => {
 					handlers.set(event, handler);

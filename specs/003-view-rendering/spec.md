@@ -106,11 +106,15 @@ components, in order, with buttons disabled when the state disables them.
 2. **Given** a file component naming an attachment, **When** the view is sent with that file,
    **Then** the file appears inline as a file component.
 3. **Given** a file component naming an attachment that is not sent with the message, **When**
-   the view is sent, **Then** the kernel refuses it before calling Discord, naming the missing file.
+   the view is sent, **Then** the kernel refuses it, naming the missing file. The refusal precedes
+   any Discord call except a persistent paginator's click acknowledgment, which may precede
+   validation. The paginator sends no message edit.
 4. **Given** a section whose accessory is a button bound to the message state, **When** the state
    disables the button, **Then** the rendered button is disabled.
 5. **Given** a view that exceeds a Discord limit (component count, total text length), **When** it
-   is rendered, **Then** the kernel refuses it before calling Discord, naming the limit exceeded.
+   is rendered, **Then** the kernel refuses it, naming the limit exceeded. The refusal precedes
+   any Discord call except a persistent paginator's click acknowledgment, which may precede
+   validation. The paginator sends no message edit.
 
 ---
 
@@ -225,12 +229,16 @@ renders the same Discord component.
 - **FR-009**: Rendering MUST check Discord's limits for the layout (V2: total component count,
   total text length, items per gallery, text lines per section, buttons per row, one select per
   row; V1: the existing embed limits and rows per message) through named constants, and MUST refuse a view
-  that exceeds one before any call to Discord, with an error naming the limit.
+  that exceeds one before any call to Discord, with an error naming the limit. A persistent
+  paginator MAY acknowledge a click with `deferUpdate` before validation, and MUST refuse the
+  invalid page before sending a message edit.
 - **FR-010**: Rendering MUST refuse a file component whose attachment is not part of the message.
 - **FR-011**: Where the kernel owns the message across updates (paginator, persistent paginator,
   interactive message), an update from a V2 view to a V1 view MUST be refused with an error before
-  any call to Discord; V1 to V2 MUST be allowed. Elsewhere the kernel does not track a message's
-  layout: Discord's rejection is surfaced as an error and logged, never swallowed.
+  any call to Discord. A persistent paginator MAY acknowledge a click with `deferUpdate` before
+  validation, and MUST refuse the switch before sending a message edit. V1 to V2 MUST be allowed.
+  Elsewhere the kernel does not track a message's layout: Discord's rejection is surfaced as an
+  error and logged, never swallowed.
 - **FR-012**: Ephemeral replies MUST keep working in both layouts.
 - **FR-013**: The interactive-message payload type MUST be replaced by the view; the paginator and
   persistent paginator page types MUST return views.

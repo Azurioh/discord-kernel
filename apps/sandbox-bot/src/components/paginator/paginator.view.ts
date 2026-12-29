@@ -12,8 +12,11 @@ import type { Translate } from "@/shared/i18n/translate";
  * @param t - translates the footer in the reader's language.
  */
 export function createPaginatorRender(title: string, t: Translate): PaginatorRender<string> {
-	return (pageItems, page, count, total) =>
-		buildEmbed(title, pageItems.join("\n"))
-			.setColor(EMBED_COLORS.neutral)
-			.setFooter({ text: t(PAGINATOR_MESSAGES.footer, { page, count, total }) });
+	return (pageItems, page, count, total) => ({
+		embeds: [
+			buildEmbed(title, pageItems.join("\n"))
+				.setColor(EMBED_COLORS.neutral)
+				.setFooter({ text: t(PAGINATOR_MESSAGES.footer, { page, count, total }) }),
+		],
+	});
 }

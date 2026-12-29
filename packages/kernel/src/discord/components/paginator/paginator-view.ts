@@ -1,22 +1,19 @@
-import type { ActionRowBuilder, ButtonBuilder, EmbedBuilder } from "discord.js";
 import type { InteractiveView } from "@/discord/components/interactive-message/interactive-message-collector";
-import type { InteractiveMessagePayload } from "@/discord/components/interactive-message/interactive-message-payload";
 import { type PageState, selectPageItems } from "@/discord/components/paginator/page-state";
-import { type Button, createActionRow } from "@/discord/interaction/button";
+import { withNavigation } from "@/discord/components/paginator/with-navigation";
+import type { Button } from "@/discord/interaction/button";
+import type { View } from "@/discord/view/view";
 
-/** Builds the embed shown for one page; supplied by the caller. */
+/**
+ * Builds the view shown for one page, in either layout; supplied by the caller.
+ * The paginator appends its navigation row to it.
+ */
 export type PaginatorRender<T> = (
 	pageItems: T[],
 	page: number,
 	count: number,
 	total: number,
-) => EmbedBuilder;
-
-/**
- * The message payload shape shared by the initial reply and every update — the
- * generic interactive-message payload, named here for the paginator's callers.
- */
-export type PaginatorPayload = InteractiveMessagePayload<PageState>;
+) => View<PageState>;
 
 export interface PaginatorViewDeps<T> {
 	items: T[];
@@ -27,33 +24,21 @@ export interface PaginatorViewDeps<T> {
 }
 
 /**
- * Turns a {@link PageState} into a message payload. Everything the paginator
- * sends to Discord goes through here, so the collector never builds a payload of
- * its own and the two renders can never drift apart.
+ * Turns a {@link PageState} into the page's view. Everything the paginator
+ * sends to Discord goes through here, so the collector never builds a message
+ * of its own and the two renders can never drift apart.
  */
 export type PaginatorView = InteractiveView<PageState>;
 
 export function createPaginatorView<T>(deps: PaginatorViewDeps<T>): PaginatorView {
 	const { items, pageSize, count, render, buttons } = deps;
-
-	function controls(state: PageState, disableAll: boolean): ActionRowBuilder<ButtonBuilder>[] {
-		// A single page has nothing to navigate to, so it carries no action row at all.
-		if (count <= 1) {
-			return [];
-		}
-		return [createActionRow(buttons, state, { disableAll })];
-	}
+	// A single page has nothing to navigate to, so it carries no navigation row at all.
+	const navigation = count <= 1 ? null : { type: "buttons" as const, buttons };
 
 	return {
 		render(state) {
 			const pageItems = selectPageItems(items, state, pageSize);
-			return {
-				embeds: [render(pageItems, state.page, count, items.length)],
-				components: controls(state, false),
-			};
-		},
-		disabledControls(state) {
-			return { components: controls(state, true) };
+			return withNavigation(render(pageItems, state.page, count, items.length), navigation);
 		},
 	};
 }

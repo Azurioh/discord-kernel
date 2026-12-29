@@ -1,54 +1,22 @@
-import type {
-	ActionRowBuilder,
-	AnySelectMenuInteraction,
-	ButtonInteraction,
-	ChatInputCommandInteraction,
-	CollectedMessageInteraction,
-	ContainerBuilder,
-	InteractionUpdateOptions,
-	MessageActionRowComponentBuilder,
-} from "discord.js";
-import type { InteractiveMessagePayload } from "@/discord/components/interactive-message/interactive-message-payload";
-import { toMessageEditOptions } from "@/discord/components/interactive-message/message-edit-options";
+import type { AnySelectMenuInteraction, ChatInputCommandInteraction } from "discord.js";
+import { attachInteractiveMessageCollector } from "@/discord/components/interactive-message/attach-interactive-message-collector";
 import type { StateStore } from "@/discord/components/interactive-message/state-store";
 import type { Button, ComponentContext } from "@/discord/interaction/button";
-import { describeError } from "@/errors/describe-error";
+import type { View } from "@/discord/view/view";
+import type { ViewLayout } from "@/discord/view/view-layout";
 import type { Logger } from "@/logger";
 
 /** How long an interactive message stays live without a click. */
 export const COLLECTOR_IDLE_MS = 5 * 60 * 1000;
 
 /**
- * What {@link InteractiveView.disabledControls} hands back: enough of a payload
- * to neutralise the message's controls in place, in whichever layout the view
- * renders.
- *
- * Not `Pick<InteractiveMessagePayload<S>, "components">` alone — on the card
- * branch that type is `{ components?: never }`, since a card carries `render`'s
- * controls beside its one container rather than inside it, as top-level
- * `components` of its own kind. The second arm is what lets a card screen hand
- * back its neutralised container *and* its neutralised outer row together —
- * `Card.apply(state, true)` for the former, the same `createActionRow(...,
- * { disableAll: true })` `render` already builds the row with for the latter —
- * see {@link import("@/discord/ui/card").Card}.
- */
-export type DisabledInteractiveMessageComponents<S> =
-	| Pick<InteractiveMessagePayload<S>, "components">
-	| {
-			readonly components: readonly (
-				| ContainerBuilder
-				| ActionRowBuilder<MessageActionRowComponentBuilder>
-			)[];
-	  };
-
-/**
- * Turns a state into a message payload. Everything sent to Discord goes through
- * here, so the collector never builds a payload of its own and the initial
- * render can never drift from the updates.
+ * Turns a state into the view the message shows. Everything sent to Discord
+ * goes through here, so the collector never builds a message of its own and
+ * the initial render can never drift from the updates. The "ended" render is
+ * the same view rendered with every control disabled.
  */
 export interface InteractiveView<S> {
-	render(state: S): InteractiveMessagePayload<S>;
-	disabledControls(state: S): DisabledInteractiveMessageComponents<S>;
+	render(state: S): View<S>;
 }
 
 /**
@@ -83,6 +51,12 @@ export interface InteractiveMessageCollectorDeps<S> {
 	/** Omitted by a message whose controls are all buttons. */
 	selects?: InteractiveSelect<S>[];
 	view: InteractiveView<S>;
+	/**
+	 * The layout the message was sent in. The collector follows it from render
+	 * to render, so an update going from Components V2 back to V1 — which
+	 * Discord refuses — throws `ViewLayoutSwitchError` before anything is sent.
+	 */
+	layout: ViewLayout;
 	store: StateStore<S>;
 	ownerId: string;
 	idleMs: number;
@@ -125,113 +99,5 @@ export interface InteractiveMessageHandle {
 export function mountInteractiveMessageCollector<S>(
 	deps: InteractiveMessageCollectorDeps<S>,
 ): InteractiveMessageHandle {
-	const { interaction, response, buttons, view, store, ownerId, idleMs, logger } = deps;
-	const selects = deps.selects ?? [];
-
-	function renderOnto(collected: CollectedMessageInteraction, next: S): InteractionUpdateOptions {
-		return toMessageEditOptions(
-			view.render(next),
-			[...collected.message.attachments.values()],
-			next,
-		);
-	}
-
-	function createClickContext(clicked: ButtonInteraction): ComponentContext<S> {
-		return {
-			interaction: clicked,
-			state: store.read(),
-			update: async (next) => {
-				store.write(next);
-				await clicked.update(renderOnto(clicked, next));
-			},
-		};
-	}
-
-	function createPickContext(picked: AnySelectMenuInteraction): SelectComponentContext<S> {
-		return {
-			interaction: picked,
-			values: picked.values,
-			state: store.read(),
-			update: async (next) => {
-				store.write(next);
-				await picked.update(renderOnto(picked, next));
-			},
-		};
-	}
-
-	async function route(collected: CollectedMessageInteraction): Promise<void> {
-		if (collected.isButton()) {
-			const target = buttons.find((entry) => entry.id === collected.customId);
-			await target?.onClick?.(createClickContext(collected));
-			return;
-		}
-		if (collected.isAnySelectMenu()) {
-			const target = selects.find((entry) => entry.id === collected.customId);
-			await target?.onSelect(createPickContext(collected));
-		}
-	}
-
-	async function handleCollected(collected: CollectedMessageInteraction): Promise<void> {
-		try {
-			await route(collected);
-		} catch (error) {
-			// At `error`, and with everything the throw carried: whatever lands here
-			// left the click unanswered — Discord tells the administrator the
-			// interaction failed — so it is a defect to be found, not a hiccup. The
-			// custom id says which control it was, since the state that produced it
-			// is gone by the time anybody reads this.
-			logger.error(
-				{ err: describeError(error), customId: collected.customId },
-				"Failed to update interactive message",
-			);
-		}
-	}
-
-	function disableOnEnd(): void {
-		// The message outlives the collector, so leave the controls visibly inert
-		// instead of letting clicks fail silently.
-		interaction.editReply(view.disabledControls(store.read())).catch((error) => {
-			logger.warn({ err: describeError(error) }, "Failed to disable interactive message controls");
-		});
-	}
-
-	/**
-	 * A caller that stops the message itself has already rendered the final state,
-	 * so the disabling edit would be at best redundant and at worst aimed at
-	 * something that is gone. `onEnd` still runs: it answers "the message is over",
-	 * not "the message timed out".
-	 */
-	let stoppedByCaller = false;
-
-	async function handleEnd(): Promise<void> {
-		if (!stoppedByCaller) {
-			disableOnEnd();
-		}
-		try {
-			await deps.onEnd?.();
-		} catch (error) {
-			logger.warn({ err: describeError(error) }, "Failed to close interactive message");
-		}
-	}
-
-	// No `componentType`: the collector takes every message component the view
-	// renders — buttons and select menus alike — and `route` sorts them out.
-	const collector = response.createMessageComponentCollector({
-		// `idle` rearms on every collected interaction, so each click grants a
-		// fresh window rather than counting down from the first render.
-		idle: idleMs,
-		filter: (collected) => collected.user.id === ownerId,
-	});
-
-	collector.on("collect", handleCollected);
-	// One `end` listener for both ways out, so nothing an ending owes — inert
-	// controls, `onEnd` — depends on which one happened.
-	collector.on("end", handleEnd);
-
-	return {
-		stop() {
-			stoppedByCaller = true;
-			collector.stop();
-		},
-	};
+	return attachInteractiveMessageCollector(deps).handle;
 }

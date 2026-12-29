@@ -3,7 +3,6 @@ import {
 	COLLECTOR_IDLE_MS,
 	mountInteractiveMessageCollector,
 } from "@/discord/components/interactive-message/interactive-message-collector";
-import { toMessageEditOptions } from "@/discord/components/interactive-message/message-edit-options";
 import { createStateStore } from "@/discord/components/interactive-message/state-store";
 import { createPageState, pageCount } from "@/discord/components/paginator/page-state";
 import {
@@ -15,6 +14,8 @@ import {
 	createPaginatorView,
 	type PaginatorRender,
 } from "@/discord/components/paginator/paginator-view";
+import { renderView } from "@/discord/view/render-view";
+import { viewLayout } from "@/discord/view/view-layout";
 import type { Logger } from "@/logger";
 
 export interface PaginatorOptions<T> {
@@ -29,7 +30,7 @@ export interface PaginatorOptions<T> {
 }
 
 /**
- * A composed component: an embed plus previous/next buttons plus a collector.
+ * A composed component: a page view plus previous/next buttons plus a collector.
  * The collector itself is the generic
  * {@link import("@/discord/components/interactive-message").mountInteractiveMessageCollector} —
  * this module only contributes what is specific to pagination: the page state,
@@ -47,7 +48,10 @@ export async function mountPaginator<T>(
 	const buttons = createPaginatorButtons(count, resolveLabels(options.labels));
 	const view = createPaginatorView({ items, pageSize, count, render, buttons });
 
-	const response = await interaction.editReply(toMessageEditOptions(view.render(store.read()), []));
+	const initial = view.render(store.read());
+	const response = await interaction.editReply(
+		renderView(initial, { state: store.read(), attachments: [] }),
+	);
 
 	// A single page has nothing to navigate to, so it needs no collector at all —
 	// a pagination-specific rule, which is why it lives here and not in the
@@ -61,6 +65,7 @@ export async function mountPaginator<T>(
 		response,
 		buttons,
 		view,
+		layout: viewLayout(initial),
 		store,
 		ownerId,
 		idleMs: options.idleMs ?? COLLECTOR_IDLE_MS,

@@ -1,12 +1,6 @@
-import {
-	type ActionRowBuilder,
-	EmbedBuilder,
-	type MessageActionRowComponentBuilder,
-	type MessageMentionOptions,
-} from "discord.js";
+import { EmbedBuilder, type MessageMentionOptions } from "discord.js";
 import type { Clock } from "@/clock";
 import type { InteractiveView } from "@/discord/components/interactive-message/interactive-message-collector";
-import type { InteractiveMessagePayload } from "@/discord/components/interactive-message/interactive-message-payload";
 import {
 	canReturn,
 	currentLevelKey,
@@ -23,30 +17,20 @@ import {
 	type SettingsEditorGroupField,
 } from "@/discord/components/settings-editor/settings-editor-fields";
 import { SETTINGS_EDITOR_MESSAGES } from "@/discord/i18n";
-import {
-	type Button,
-	type ComponentContext,
-	createActionRow,
-	createButton,
-} from "@/discord/interaction/button";
-import { createSelectRow, createStringSelect } from "@/discord/interaction/select-menu";
-import type { CardBlock } from "@/discord/ui/card";
+import { type Button, type ComponentContext, createButton } from "@/discord/interaction/button";
+import { type AnySelectMenu, createStringSelect } from "@/discord/interaction/select-menu";
 import { EMBED_COLORS } from "@/discord/ui/colors";
 import type { MessageFile } from "@/discord/ui/message-attachments";
+import type { ContainerChild, ViewRow } from "@/discord/view/view";
 import type { Locale } from "@/i18n/locale";
 import type { Translator } from "@/i18n/translator";
 
 /**
- * The row type this file's own rendering builds — and, since the card layout
- * now renders its screen-level controls as an `ActionRow` beside its
- * `Container` rather than a block inside it, the type
- * `settings-editor-card.view.ts` builds the very same rows with too. Not a
- * shape a caller outside this module ever has to match (unlike
- * `SettingsEditorChrome.extraRows`, kept typed as
- * `InteractiveMessagePayload["components"]` so tournament/ticket screens that
- * implement it keep compiling unchanged).
+ * The row nodes this file's own rendering builds — and, since the card layout
+ * renders its screen-level controls as a row beside its container rather than
+ * inside it, the ones `settings-editor-card.view.ts` builds too.
  */
-export type SettingsEditorRow = ActionRowBuilder<MessageActionRowComponentBuilder>;
+export type SettingsEditorRow<S, A> = ViewRow<SettingsEditorState<S, A>>;
 
 /**
  * The custom ids of one editor's controls, namespaced by the screen mounting it.
@@ -245,31 +229,33 @@ export interface SettingsEditorEmbedsChrome<S, A> extends SettingsEditorChromeCo
 	/** The embed under the screen's own, rendered from the subject. */
 	preview(state: SettingsEditorState<S, A>): EmbedBuilder;
 	/**
-	 * Rows shown above the field menu — a type picker, a previewed button. Their
-	 * behaviour, when they have any, is registered by the caller as an
-	 * `InteractiveSelect`; this is only their rendering.
+	 * Rows shown above the field menu — a type picker, a previewed button — as
+	 * `buttons` or `select` row nodes. Their behaviour, when they have any, is
+	 * registered by the caller as an `InteractiveSelect`; this is only their
+	 * rendering. `disabled` is `true` while the editor's own reset waits for
+	 * its second click, when these rows must go inert.
 	 */
 	extraRows?(
 		state: SettingsEditorState<S, A>,
 		disabled: boolean,
-	): InteractiveMessagePayload["components"];
+	): readonly (SettingsEditorRow<S, A> | null)[];
 }
 
 /**
  * The card branch of {@link SettingsEditorChrome}: a screen rendered as one
  * Components V2 card instead of two embeds and four rows of components.
  *
- * `preview` returns card blocks rather than an `EmbedBuilder` — spread
- * straight into the card the editor builds — and `extraBlocks` replaces
- * `extraRows` the same way, in the vocabulary a card understands instead of a
+ * `preview` returns container children rather than an `EmbedBuilder` — spread
+ * straight into the container the editor builds — and `extraBlocks` replaces
+ * `extraRows` the same way, as children of that container instead of a
  * message's own action rows.
  */
 export interface SettingsEditorCardChrome<S, A> extends SettingsEditorChromeCommon<S, A> {
 	readonly layout: "card";
-	/** The card's own blocks, rendered from the subject. */
+	/** The container's own children, rendered from the subject. */
 	preview(
 		state: SettingsEditorState<S, A>,
-	): readonly (CardBlock<SettingsEditorState<S, A>> | null)[];
+	): readonly (ContainerChild<SettingsEditorState<S, A>> | null)[];
 	/**
 	 * Blocks shown above the preview — a type picker, a previewed button. Their
 	 * behaviour, when they have any, is registered by the caller as an
@@ -278,7 +264,7 @@ export interface SettingsEditorCardChrome<S, A> extends SettingsEditorChromeComm
 	extraBlocks?(
 		state: SettingsEditorState<S, A>,
 		disabled: boolean,
-	): readonly (CardBlock<SettingsEditorState<S, A>> | null)[];
+	): readonly (ContainerChild<SettingsEditorState<S, A>> | null)[];
 	/**
 	 * How the root level offers its entries — the very meaning
 	 * {@link import("@/discord/components/settings-editor/navigation").SettingsEditorLevel.entryLayout}
@@ -310,9 +296,9 @@ export interface SettingsEditorCardChrome<S, A> extends SettingsEditorChromeComm
  * How one screen dresses the generic editor.
  *
  * A discriminated union rather than one shape with an optional `layout`, for
- * the same reason {@link InteractiveMessagePayload} is one: an embeds screen
- * and a card screen answer different questions — a card's `preview` returns
- * blocks, not an `EmbedBuilder`. Mixing the two shapes must fail to compile
+ * the same reason {@link import("@/discord/view/view").View} is one: an embeds
+ * screen and a card screen answer different questions — a card's `preview`
+ * returns container children, not an `EmbedBuilder`. Mixing the two shapes must fail to compile
  * rather than build a chrome the editor cannot render.
  */
 export type SettingsEditorChrome<S, A> =
@@ -424,6 +410,14 @@ export interface SettingsEditorDressing {
 	 * image.
 	 */
 	readonly iconUrl: string | null;
+}
+
+/**
+ * The same menu, rendered disabled whatever the render asks: the field menu
+ * while the reset question is up, inert while the rest of the screen is not.
+ */
+function inertMenu(menu: AnySelectMenu): AnySelectMenu {
+	return { id: menu.id, apply: () => menu.apply(true) };
 }
 
 /**
@@ -587,18 +581,18 @@ export function createEditorView<S, A, F extends string>(
 		return header === null ? [preview] : [header, preview];
 	}
 
-	function controls(state: SettingsEditorState<S, A>, disabled: boolean): SettingsEditorRow[] {
+	function controls(state: SettingsEditorState<S, A>): (SettingsEditorRow<S, A> | null)[] {
 		// The extra rows go inert with the rest while the question is up: the
 		// screen is asking one thing, and picking another subject underneath it
 		// would answer a different one.
 		const confirmingReset = state.confirming === SETTINGS_EDITOR_RESET_CONFIRMING;
-		const extra = chrome.extraRows?.(state, disabled || confirmingReset) ?? [];
+		const extra = chrome.extraRows?.(state, confirmingReset) ?? [];
 		const menu = menuFor(state);
 		if (confirmingReset) {
 			return [
 				...extra,
-				...(menu === undefined ? [] : [createSelectRow(menu, true)]),
-				createActionRow(buttons.confirming, state, { disableAll: disabled }),
+				menu === undefined ? null : { type: "select", menu: inertMenu(menu) },
+				{ type: "buttons", buttons: buttons.confirming },
 			];
 		}
 		// The return control is absent at the root rather than disabled, and the
@@ -614,8 +608,8 @@ export function createEditorView<S, A, F extends string>(
 		];
 		return [
 			...extra,
-			...(menu === undefined ? [] : [createSelectRow(menu, disabled)]),
-			...(row.length === 0 ? [] : [createActionRow(row, state, { disableAll: disabled })]),
+			menu === undefined ? null : { type: "select", menu },
+			row.length === 0 ? null : { type: "buttons", buttons: row },
 		];
 	}
 
@@ -625,15 +619,12 @@ export function createEditorView<S, A, F extends string>(
 	return {
 		render: (state) => ({
 			embeds: embeds(state),
-			components: controls(state, false),
+			rows: controls(state),
 			// Always stated, empty included: this is the screen's whole set of
 			// attachments, and an update that said nothing would leave the image
 			// of an override that has just been cleared sitting on the message.
 			files: [...chrome.filesOf(state)],
 			...mentions,
 		}),
-		// No `files`: neutralising the controls must leave the preview's image
-		// exactly where it is.
-		disabledControls: (state) => ({ components: controls(state, true) }),
 	};
 }

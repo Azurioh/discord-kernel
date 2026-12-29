@@ -1,7 +1,6 @@
 import { EmbedBuilder } from "discord.js";
 import { describe, expect, it, vi } from "vitest";
 import { fixedClock } from "@/clock";
-import type { InteractiveMessagePayload } from "@/discord/components/interactive-message/interactive-message-payload";
 import { ROOT_LEVEL_KEY } from "@/discord/components/settings-editor/navigation";
 import {
 	createEditorButtons,
@@ -15,6 +14,7 @@ import type { SettingsEditorField } from "@/discord/components/settings-editor/s
 import { EMBED_COLORS } from "@/discord/ui/colors";
 import type { Locale } from "@/i18n/locale";
 import type { Translator } from "@/i18n/translator";
+import { asV1View, renderedComponents } from "../../../support/view-parts";
 
 const IDS = editorComponentIds("test");
 const LOCALE: Locale = "en";
@@ -93,35 +93,24 @@ function state(path: readonly string[]): SettingsEditorState<string, never> {
 }
 
 /**
- * The settings editor always renders the "embeds" layout — it has no `Card` of
- * its own to switch to — so every assertion below narrows once here rather
- * than guarding the discriminant at each call site.
- */
-function asEmbeds<S>(
-	payload: InteractiveMessagePayload<S>,
-): Extract<InteractiveMessagePayload<S>, { layout?: "embeds" }> {
-	if (payload.layout === "card") {
-		throw new Error("expected the settings editor to render its embeds layout");
-	}
-	return payload;
-}
-
-/**
- * Every rendered component as plain JSON. A link button carries no `custom_id`,
- * so the union discord.js returns is read as a record rather than narrowed six
- * ways for an assertion that only looks up two keys.
+ * Every rendered row component as plain JSON: the rows the view renders,
+ * through `renderView`, as Discord receives them.
  */
 function rendered(
-	payload: ReturnType<ReturnType<typeof makeView>["render"]>,
+	view: ReturnType<typeof makeView>,
+	shown: SettingsEditorState<string, never>,
 ): Record<string, unknown>[] {
-	return asEmbeds(payload).components.flatMap((row) =>
-		row.components.map((component) => component.toJSON() as unknown as Record<string, unknown>),
-	);
+	return renderedComponents(asV1View(view.render(shown)), shown).flatMap((row) => [
+		...(row.components ?? []),
+	]);
 }
 
-/** Every custom id rendered in the payload's action rows. */
-function renderedIds(payload: ReturnType<ReturnType<typeof makeView>["render"]>): unknown[] {
-	return rendered(payload).map((component) => component.custom_id);
+/** Every custom id rendered in the view's action rows. */
+function renderedIds(
+	view: ReturnType<typeof makeView>,
+	shown: SettingsEditorState<string, never>,
+): unknown[] {
+	return rendered(view, shown).map((component) => component.custom_id);
 }
 
 describe("the settings editor view", () => {
@@ -136,13 +125,13 @@ describe("the settings editor view", () => {
 				hasOverrides: () => false,
 			};
 
-			expect(
-				renderedIds(makeView(LEVELS, noOverrides).render(state([ROOT_LEVEL_KEY]))),
-			).not.toContain(IDS.reset);
+			expect(renderedIds(makeView(LEVELS, noOverrides), state([ROOT_LEVEL_KEY]))).not.toContain(
+				IDS.reset,
+			);
 		});
 
 		it("is rendered once there is something to reset", () => {
-			expect(renderedIds(makeView().render(state([ROOT_LEVEL_KEY])))).toContain(IDS.reset);
+			expect(renderedIds(makeView(), state([ROOT_LEVEL_KEY]))).toContain(IDS.reset);
 		});
 	});
 
@@ -152,11 +141,11 @@ describe("the settings editor view", () => {
 		 * why it is there at all.
 		 */
 		it("is not rendered at the root", () => {
-			expect(renderedIds(makeView().render(state([ROOT_LEVEL_KEY])))).not.toContain(IDS.back);
+			expect(renderedIds(makeView(), state([ROOT_LEVEL_KEY]))).not.toContain(IDS.back);
 		});
 
 		it("is rendered one level down", () => {
-			expect(renderedIds(makeView().render(state([ROOT_LEVEL_KEY, "roles"])))).toContain(IDS.back);
+			expect(renderedIds(makeView(), state([ROOT_LEVEL_KEY, "roles"]))).toContain(IDS.back);
 		});
 
 		/**
@@ -180,10 +169,10 @@ describe("the settings editor view", () => {
 		 * the way to one's own settings.
 		 */
 		it("is dropped at the root, leaving the preview alone on screen", () => {
-			const payload = asEmbeds(makeView().render(state([ROOT_LEVEL_KEY])));
+			const payload = asV1View(makeView().render(state([ROOT_LEVEL_KEY])));
 
 			expect(payload.embeds).toHaveLength(1);
-			expect(payload.embeds[0]?.toJSON().description).toBe("preview");
+			expect(payload.embeds?.[0]?.toJSON().description).toBe("preview");
 		});
 
 		/**
@@ -191,7 +180,7 @@ describe("the settings editor view", () => {
 		 * outcome the root has to say out loud.
 		 */
 		it("comes back at the root for a refusal, carrying nothing else", () => {
-			const payload = asEmbeds(
+			const payload = asV1View(
 				makeView().render({
 					...state([ROOT_LEVEL_KEY]),
 					notice: { text: "That prefix is taken.", tone: "refusal" },
@@ -199,7 +188,7 @@ describe("the settings editor view", () => {
 			);
 
 			expect(payload.embeds).toHaveLength(2);
-			expect(payload.embeds[0]?.toJSON().description).toBe("That prefix is taken.");
+			expect(payload.embeds?.[0]?.toJSON().description).toBe("That prefix is taken.");
 		});
 
 		/**
@@ -208,7 +197,7 @@ describe("the settings editor view", () => {
 		 * next action.
 		 */
 		it("stays away at the root for a confirmation", () => {
-			const payload = asEmbeds(
+			const payload = asV1View(
 				makeView().render({
 					...state([ROOT_LEVEL_KEY]),
 					notice: { text: "✅ saved", tone: "confirmation" },
@@ -216,35 +205,35 @@ describe("the settings editor view", () => {
 			);
 
 			expect(payload.embeds).toHaveLength(1);
-			expect(payload.embeds[0]?.toJSON().description).toBe("preview");
+			expect(payload.embeds?.[0]?.toJSON().description).toBe("preview");
 		});
 
 		/** A level down the embed is up anyway, so a confirmation rides along on it. */
 		it("carries a confirmation below the root, where it costs no room of its own", () => {
-			const payload = asEmbeds(
+			const payload = asV1View(
 				makeView().render({
 					...state([ROOT_LEVEL_KEY, "roles"]),
 					notice: { text: "✅ saved", tone: "confirmation" },
 				}),
 			);
 
-			expect(payload.embeds[0]?.toJSON().description).toContain("✅ saved");
+			expect(payload.embeds?.[0]?.toJSON().description).toContain("✅ saved");
 		});
 
 		/** FR-020: "Roles" alone would not say which screen it belongs to. */
 		it("trails the levels entered, not just the current one", () => {
-			const embed = asEmbeds(
+			const embed = asV1View(
 				makeView().render(state([ROOT_LEVEL_KEY, "roles"])),
-			).embeds[0]?.toJSON();
+			).embeds?.[0]?.toJSON();
 			expect(embed?.title).toBe("screen.title › roles.title");
 			expect(embed?.description).toBe("screen.intro");
 		});
 
 		/** The club's colour, the screen it belongs to, the bot, and the time. */
 		it("signs its own embed without touching a published preview", () => {
-			const [header, preview] = asEmbeds(
-				makeView().render(state([ROOT_LEVEL_KEY, "roles"])),
-			).embeds.map((embed) => embed.toJSON());
+			const [header, preview] = (
+				asV1View(makeView().render(state([ROOT_LEVEL_KEY, "roles"]))).embeds ?? []
+			).map((embed) => embed.toJSON());
 
 			expect(header?.color).toBe(EMBED_COLORS.brand);
 			expect(header?.footer).toEqual({ text: "screen.title", icon_url: BOT_AVATAR });
@@ -259,9 +248,9 @@ describe("the settings editor view", () => {
 				...chrome,
 				preview: () => new EmbedBuilder().setFooter({ text: "what members read" }),
 			};
-			const preview = asEmbeds(
+			const preview = asV1View(
 				makeView(LEVELS, published).render(state([ROOT_LEVEL_KEY])),
-			).embeds[0]?.toJSON();
+			).embeds?.[0]?.toJSON();
 
 			expect(preview?.footer).toEqual({ text: "what members read" });
 		});
@@ -269,8 +258,9 @@ describe("the settings editor view", () => {
 
 	describe("the menu", () => {
 		it("offers the current level's fields, with a description under every entry", () => {
-			const payload = makeView().render(state([ROOT_LEVEL_KEY]));
-			const menu = rendered(payload).find((component) => component.custom_id === IDS.field);
+			const menu = rendered(makeView(), state([ROOT_LEVEL_KEY])).find(
+				(component) => component.custom_id === IDS.field,
+			);
 			expect(menu?.options).toEqual([
 				{ label: "title.label", value: "title", description: "title.hint" },
 				{ label: "roles.label", value: "roles", description: "roles.hint" },
@@ -280,9 +270,7 @@ describe("the settings editor view", () => {
 
 	describe("a screen that declared no level", () => {
 		it("never renders a return control", () => {
-			expect(renderedIds(makeView(undefined).render(state([ROOT_LEVEL_KEY])))).not.toContain(
-				IDS.back,
-			);
+			expect(renderedIds(makeView(undefined), state([ROOT_LEVEL_KEY]))).not.toContain(IDS.back);
 		});
 	});
 });
