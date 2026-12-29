@@ -15,7 +15,7 @@ import {
 	type PersistentPage,
 } from "@/discord/components/persistent-paginator";
 import type { RenderedMessage } from "@/discord/view/render-view";
-import { ViewLayoutSwitchError } from "@/discord/view/view-errors";
+import { MissingAttachmentError, ViewLayoutSwitchError } from "@/discord/view/view-errors";
 import type { Logger } from "@/logger";
 import { createDeferred } from "../../support/deferred";
 import { createFakeLogger } from "../../support/fake-logger";
@@ -411,6 +411,26 @@ describe("createPersistentPaginator with Components V2 pages", () => {
 
 		expect(fetchPage).toHaveBeenCalledBefore(deferUpdate);
 		expect(deferUpdate).toHaveBeenCalledBefore(editReply);
+	});
+
+	it("rejects a missing V2 attachment before acknowledging the click", async () => {
+		const paginator = createPersistentPaginator({
+			customId: CUSTOM_ID,
+			fetchPage: async () => ({
+				view: { components: [{ type: "file", name: "a.txt" }] },
+				pageCount: 1,
+			}),
+		});
+		const { interaction, deferUpdate, editReply } = createButtonClick(
+			encodePaginatorPage(CUSTOM_ID, 1),
+			new MessageFlagsBitField(MessageFlags.IsComponentsV2),
+		);
+
+		await expect(paginator.handler.handle(interaction, createRuntime())).rejects.toThrow(
+			MissingAttachmentError,
+		);
+		expect(deferUpdate).not.toHaveBeenCalled();
+		expect(editReply).not.toHaveBeenCalled();
 	});
 
 	// After a restart the only state left is the customId: the edit a click
