@@ -1,6 +1,7 @@
 import { Collection, ComponentType, EmbedBuilder } from "discord.js";
 import { describe, expect, it, vi } from "vitest";
 import { fixedClock } from "@/clock";
+import * as interactiveMount from "@/discord/components/interactive-message/mount-interactive-message-with-update";
 import { mountSettingsEditor } from "@/discord/components/settings-editor/mount-settings-editor";
 import {
 	editorComponentIds,
@@ -32,9 +33,9 @@ interface Subject {
 	readonly name: string;
 }
 
-type Field = "name";
+type Field = "name" | "details";
 
-const FIELDS: readonly SettingsEditorField<Field>[] = [
+const FIELDS = [
 	{
 		key: "name",
 		labelKey: "field.label",
@@ -43,6 +44,10 @@ const FIELDS: readonly SettingsEditorField<Field>[] = [
 		style: "short",
 		maxLength: 100,
 	},
+] as const satisfies readonly SettingsEditorField<Field>[];
+
+const GROUP_FIELDS: readonly SettingsEditorField<Field>[] = [
+	{ key: "details", labelKey: "group.label", hintKey: "group.hint", kind: "group", fields: FIELDS },
 ];
 
 function noAttachments(): Collection<string, { name: string }> {
@@ -69,6 +74,9 @@ interface MountOptions {
 	readonly onWritten: () => Promise<void>;
 	readonly logger: Logger;
 	readonly chrome?: SettingsEditorCardChrome<Subject, never>;
+	readonly group?: boolean;
+	readonly beforeSave?: () => Promise<void>;
+	readonly preview?: SettingsEditorEmbedsChrome<Subject, never>["preview"];
 }
 
 /**
@@ -91,10 +99,12 @@ async function mountTestEditor(options: MountOptions) {
 	};
 	const handlers = new Map<string, (arg: unknown) => unknown>();
 	const editReply = vi.fn(async (_payload: RenderedMessage) => response);
+	const fetchReply = vi.fn(async () => response);
 	const interaction = {
 		user: { id: OWNER },
 		client: { user: { displayAvatarURL: () => "https://cdn.example.test/bot.png" } },
 		editReply,
+		fetchReply,
 	} as unknown as Parameters<typeof mountSettingsEditor>[0];
 
 	const embeds: SettingsEditorEmbedsChrome<Subject, never> = {
@@ -103,19 +113,28 @@ async function mountTestEditor(options: MountOptions) {
 		// Rendered unconditionally, so the reset button — the shortest path to
 		// `applyChange` — is always on screen to click.
 		hasOverrides: () => true,
-		preview: (state) => new EmbedBuilder().setDescription(state.subject.name),
+		preview: options.preview ?? ((state) => new EmbedBuilder().setDescription(state.subject.name)),
 		filesOf: () => [],
 	};
 
+	const saveName = async ({
+		subject,
+		value,
+	}: {
+		subject: Subject;
+		value: string | null | undefined;
+	}) => {
+		await options.beforeSave?.();
+		return { subject: { name: `${subject.name}/${value}` }, assets: [] };
+	};
 	const screen = await mountSettingsEditor<Subject, never, Field>(interaction, {
 		ids: IDS,
-		fields: FIELDS,
+		fields: options.group ? GROUP_FIELDS : FIELDS,
 		initial: { subject: { name: "before" }, assets: [] },
 		currentValue: () => textFieldValue(null),
-		save: async (subject, _key, submission) => ({
-			subject: { name: `${subject.name}/${submission.value}` },
-			assets: [],
-		}),
+		save: (subject, _key, submission) => saveName({ subject, value: submission.value }),
+		saveGroup: (subject, _key, submissions) =>
+			saveName({ subject, value: submissions.name?.value }),
 		reset: async () => ({ subject: { name: "after" }, assets: [] }),
 		chrome: options.chrome ?? embeds,
 		onWritten: options.onWritten,
@@ -128,6 +147,7 @@ async function mountTestEditor(options: MountOptions) {
 	return {
 		screen,
 		editReply,
+		fetchReply,
 		end: () => handlers.get("end")?.(undefined),
 		collect: (clicked: unknown) => handlers.get("collect")?.(clicked),
 	};
@@ -139,11 +159,11 @@ async function resetThroughConfirmation(collect: (clicked: unknown) => unknown):
 	await collect(createClick(IDS.resetConfirm).interaction);
 }
 
-function fieldSelection(awaitModalSubmit: () => Promise<unknown>) {
+function fieldSelection(awaitModalSubmit: () => Promise<unknown>, field: Field = "name") {
 	return {
 		customId: IDS.field,
 		user: { id: OWNER },
-		values: ["name"],
+		values: [field],
 		isButton: () => false,
 		isAnySelectMenu: () => true,
 		showModal: vi.fn(async () => undefined),
@@ -151,15 +171,73 @@ function fieldSelection(awaitModalSubmit: () => Promise<unknown>) {
 	};
 }
 
-function modalSubmission(value: string) {
+function modalSubmission(value: string, fieldId = "value") {
 	const { update } = createClick(IDS.field);
 	return {
 		isFromMessage: () => true,
-		fields: { fields: new Map([["value", {}]]), getTextInputValue: () => value },
+		isModalSubmit: () => true,
+		fields: { fields: new Map([[fieldId, {}]]), getTextInputValue: () => value },
 		message: { attachments: noAttachments() },
+		deferUpdate: vi.fn(async () => undefined),
 		update,
 	};
 }
+
+describe.each(["field", "group"] as const)("%s modal saves after closing", (kind) => {
+	it.each(["modal", "save"] as const)(
+		"acknowledges after stopping during the %s",
+		async (stopDuring) => {
+			const pendingSubmit = createDeferred<ReturnType<typeof modalSubmission>>();
+			const pendingSave = createDeferred<void>();
+			const awaitModalSubmit = vi.fn(() => pendingSubmit.promise);
+			const beforeSave = vi.fn(() => pendingSave.promise);
+			const onWritten = vi.fn(async () => undefined);
+			const onEnd = vi.fn();
+			const preview = vi.fn(() => new EmbedBuilder().setDescription("preview"));
+			const mount = interactiveMount.mountInteractiveMessageWithUpdate;
+			const mountSpy = vi.spyOn(interactiveMount, "mountInteractiveMessageWithUpdate");
+			mountSpy.mockImplementationOnce((interaction, options) =>
+				mount(interaction, { ...options, onEnd }),
+			);
+			const { screen, collect, editReply, fetchReply } = await mountTestEditor({
+				onWritten,
+				logger: createFakeLogger(),
+				group: kind === "group",
+				beforeSave,
+				preview,
+			}).finally(() => mountSpy.mockRestore());
+			const response = modalSubmission("written", kind === "field" ? "value" : "name");
+			const saving = collect(
+				fieldSelection(awaitModalSubmit, kind === "field" ? "name" : "details"),
+			);
+
+			try {
+				await vi.waitFor(() => expect(awaitModalSubmit).toHaveBeenCalledOnce());
+				if (stopDuring === "save") {
+					pendingSubmit.resolve(response);
+					await vi.waitFor(() => expect(beforeSave).toHaveBeenCalledOnce());
+				}
+				screen.stop();
+				expect(onEnd).toHaveBeenCalledOnce();
+				expect(response.deferUpdate).not.toHaveBeenCalled();
+			} finally {
+				pendingSubmit.resolve(response);
+				pendingSave.resolve(undefined);
+				await saving;
+			}
+
+			expect(beforeSave).toHaveBeenCalledOnce();
+			expect(onWritten).toHaveBeenCalledOnce();
+			expect(screen.store.read().subject.name).toBe("before/written");
+			expect(response.deferUpdate).toHaveBeenCalledOnce();
+			expect(response.update).not.toHaveBeenCalled();
+			expect(editReply).toHaveBeenCalledOnce();
+			expect(fetchReply).not.toHaveBeenCalled();
+			expect(preview).toHaveBeenCalledOnce();
+			expect(onEnd).toHaveBeenCalledOnce();
+		},
+	);
+});
 
 it("handles a reset while a field modal is open and saves against the reset subject", async () => {
 	const { screen, collect } = await mountTestEditor({

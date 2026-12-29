@@ -1,19 +1,13 @@
 import type { ChatInputCommandInteraction } from "discord.js";
-import {
-	attachInteractiveMessageCollector,
-	COLLECTOR_IDLE_MS,
-	type InteractiveMessageHandle,
-	type InteractiveSelect,
-	type InteractiveView,
-	type mountInteractiveMessageCollector,
+import type {
+	InteractiveMessageHandle,
+	InteractiveSelect,
+	InteractiveView,
+	mountInteractiveMessageCollector,
 } from "@/discord/components/interactive-message/interactive-message-collector";
-import {
-	createStateStore,
-	type StateStore,
-} from "@/discord/components/interactive-message/state-store";
+import { mountInteractiveMessageWithUpdate } from "@/discord/components/interactive-message/mount-interactive-message-with-update";
+import type { StateStore } from "@/discord/components/interactive-message/state-store";
 import type { Button } from "@/discord/interaction/button";
-import { renderStatefulView } from "@/discord/view/render-stateful-view";
-import { viewLayout } from "@/discord/view/view-layout";
 import type { Logger } from "@/logger";
 
 export interface InteractiveMessageOptions<S> {
@@ -45,35 +39,4 @@ export async function mountInteractiveMessage<S>(
 ): Promise<InteractiveMessageHandle & { readonly store: StateStore<S> }> {
 	const { handle, store } = await mountInteractiveMessageWithUpdate(interaction, options);
 	return { ...handle, store };
-}
-
-/** @internal The settings editor also updates the message from modal submissions. */
-export async function mountInteractiveMessageWithUpdate<S>(
-	interaction: ChatInputCommandInteraction,
-	options: InteractiveMessageOptions<S>,
-) {
-	const store = createStateStore(options.initialState);
-	const initial = options.view.render(store.read());
-	// A deferred reply carries no attachment yet, so every file the first render
-	// states is uploaded. `renderView` sets the Components V2 flag for a V2 view:
-	// the first send is where Discord takes it.
-	const response = await interaction.editReply(
-		renderStatefulView(initial, store.read(), { attachments: [] }),
-	);
-
-	const { handle, update } = attachInteractiveMessageCollector({
-		interaction,
-		response,
-		buttons: options.buttons,
-		selects: options.selects,
-		view: options.view,
-		layout: viewLayout(initial),
-		store,
-		ownerId: options.ownerId,
-		...(options.onEnd === undefined ? {} : { onEnd: options.onEnd }),
-		idleMs: options.idleMs ?? COLLECTOR_IDLE_MS,
-		logger: options.logger,
-	});
-
-	return { handle, store, update };
 }

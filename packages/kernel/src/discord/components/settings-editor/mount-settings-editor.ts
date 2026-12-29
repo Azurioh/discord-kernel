@@ -9,7 +9,7 @@ import type {
 	InteractiveSelect,
 	InteractiveView,
 } from "@/discord/components/interactive-message/interactive-message-collector";
-import { mountInteractiveMessageWithUpdate } from "@/discord/components/interactive-message/mount-interactive-message";
+import { mountInteractiveMessageWithUpdate } from "@/discord/components/interactive-message/mount-interactive-message-with-update";
 import type { StateStore } from "@/discord/components/interactive-message/state-store";
 import {
 	popLevel,
