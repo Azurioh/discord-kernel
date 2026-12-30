@@ -25,17 +25,23 @@ for (const target of entries.values()) {
 	// Both entry points share the same CommonJS module instance.
 	writeFileSync(wrapper, `export * from "${source}";\nexport { default } from "${source}";\n`);
 
-	// Use the ESM named exports for the CommonJS exports object so the default
-	// keeps the same dependency types as named imports without including itself.
+	// A namespace re-export exposes types as well as values through the default.
 	const declaration = join(ROOT, target.types.import);
-	const self = `./${posix.basename(target.import)}`;
-	const defaultExport = `declare const commonJsExports: Omit<typeof import("${self}"), "default">;\nexport default commonJsExports;`;
+	const namedPath = target.types.import.replace(/\.d\.ts$/, ".named.d.ts");
+	const namedDeclaration = join(ROOT, namedPath);
+	const namedFile = posix.basename(namedPath);
+	const namedSpecifier = `./${posix.basename(namedPath, ".d.ts")}.js`;
 	const contents = readFileSync(declaration, "utf8");
+	const map = JSON.parse(readFileSync(`${declaration}.map`, "utf8"));
+	// The declarations stay in the same directory, so their source paths and mappings still apply.
+	writeFileSync(
+		namedDeclaration,
+		contents.replace(/^\/\/# sourceMappingURL=[^\r\n]*/m, `//# sourceMappingURL=${namedFile}.map`),
+	);
+	writeFileSync(`${namedDeclaration}.map`, JSON.stringify({ ...map, file: namedFile }));
+	rmSync(`${declaration}.map`);
 	writeFileSync(
 		declaration,
-		contents.replace(
-			/(\n\/\/# sourceMappingURL=[^\n]*)?\n?$/,
-			(_, sourceMap = "") => `\n${defaultExport}${sourceMap}\n`,
-		),
+		`export * from "${namedSpecifier}";\nexport * as default from "${namedSpecifier}";\n`,
 	);
 }

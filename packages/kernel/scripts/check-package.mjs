@@ -17,6 +17,13 @@ const MANIFEST_FILE = "package.json";
 const NODE_TYPES = "@types/node";
 const ESM_FIXTURE = "consumer.ts";
 const CJS_FIXTURE = "consumer.cts";
+const RELEASED_FIXTURE = "consumer-built-with-3.0.0.d.ts";
+// TypeScript emitted this against 3.0.0 from inferred settings and error values.
+const RELEASED_DECLARATION = `import errors from "@azurioh/discord-kernel/errors";
+import settings from "@azurioh/discord-kernel/settings";
+export declare const store: settings.SettingsStore;
+export declare const error: errors.NotFoundError;
+`;
 const RUNTIME_FIXTURE = "load.mjs";
 const COMPILER_CONFIG = "tsconfig.json";
 const MODES = [
@@ -64,10 +71,16 @@ function typeFixture({ name, subpaths }) {
 	const modules = subpaths.map((_, index) => `m${index}`);
 	return `${imports.join("\n")}
 import type { Message } from "discord.js";
+import errors from "${name}/errors";
+import type settings from "${name}/settings";
+import type paginator from "${name}/discord/components/paginator";
 import attachments, { planMessageAttachments } from "${name}/discord/ui/message-attachments";
 import * as attachmentsNamespace from "${name}/discord/ui/message-attachments";
 
 export const modules = [${modules.join(", ")}];
+export const invalid: errors.ValidationError = new errors.ValidationError("test");
+export type Store = settings.SettingsStore;
+export type Pages = paginator.PaginatorOptions<string>;
 type IsAny<T> = 0 extends 1 & T ? true : false;
 export const defaultIsAny: IsAny<typeof attachments> = false;
 export const defaultMethodIsAny: IsAny<typeof attachments.planMessageAttachments> = false;
@@ -118,7 +131,10 @@ function checkTypes(app) {
 			types: ["node"],
 			skipLibCheck: false,
 		};
-		writeFileSync(join(app, COMPILER_CONFIG), JSON.stringify({ compilerOptions, files: [file] }));
+		writeFileSync(
+			join(app, COMPILER_CONFIG),
+			JSON.stringify({ compilerOptions, files: [file, RELEASED_FIXTURE] }),
+		);
 		process.stdout.write(`Checking ${label} declarations\n`);
 		const result = spawnSync(process.execPath, [tsc, "-p", COMPILER_CONFIG], {
 			cwd: app,
@@ -146,6 +162,7 @@ try {
 	writeFileSync(join(app, MANIFEST_FILE), '{ "type": "module" }\n');
 	writeFileSync(join(app, ESM_FIXTURE), source);
 	writeFileSync(join(app, CJS_FIXTURE), source);
+	writeFileSync(join(app, RELEASED_FIXTURE), RELEASED_DECLARATION);
 	writeFileSync(join(app, RUNTIME_FIXTURE), runtimeFixture(subpaths));
 
 	const passed = checkTypes(app);

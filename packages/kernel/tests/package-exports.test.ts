@@ -15,6 +15,16 @@ import { describe, expect, it } from "vitest";
 const ROOT = join(__dirname, "..");
 const ESM_ENTRY_SCRIPT = "build-esm-entries.mjs";
 const NESTED_ENTRY = "discord/ui/message-attachments";
+const SIMULATE_WINDOWS_PATHS = `
+import { syncBuiltinESMExports } from "node:module";
+import path from "node:path";
+
+// On POSIX, the default path object is also path.posix. Preserve the explicit
+// POSIX operations before replacing the platform-dependent relative calculation.
+path.posix = { ...path.posix };
+path.relative = path.win32.relative;
+syncBuiltinESMExports();
+`;
 
 interface ExportTarget {
 	readonly types: { readonly import: string; readonly default: string };
@@ -58,15 +68,37 @@ describe("package exports", () => {
 				join(root, "package.json"),
 				JSON.stringify({ exports: { [`./${NESTED_ENTRY}`]: target, "./alias": target } }),
 			);
-			writeFileSync(join(root, target.types.import), "export declare const sample: string;\n");
+			const declaration = join(root, target.types.import);
+			const source = "export declare const sample: string;";
+			const originalMap = {
+				version: 3,
+				file: "message-attachments.d.ts",
+				sourceRoot: "",
+				sources: ["../../../../src/discord/ui/message-attachments.ts"],
+				names: [],
+				mappings: "AAAA",
+			};
+			writeFileSync(declaration, `${source}\n//# sourceMappingURL=${originalMap.file}.map`);
+			writeFileSync(`${declaration}.map`, JSON.stringify(originalMap));
 
-			execFileSync(process.execPath, [join(scripts, ESM_ENTRY_SCRIPT)]);
+			const preload = join(scripts, "simulate-windows-paths.mjs");
+			writeFileSync(preload, SIMULATE_WINDOWS_PATHS);
+			execFileSync(process.execPath, ["--import", preload, join(scripts, ESM_ENTRY_SCRIPT)]);
 			expect(readFileSync(join(root, target.import), "utf8")).toBe(
 				'export * from "../../../discord/ui/message-attachments.js";\n' +
 					'export { default } from "../../../discord/ui/message-attachments.js";\n',
 			);
-			const declaration = readFileSync(join(root, target.types.import), "utf8");
-			expect(declaration.match(/export default/g)).toHaveLength(1);
+			expect(readFileSync(declaration, "utf8")).toBe(
+				'export * from "./message-attachments.named.js";\n' +
+					'export * as default from "./message-attachments.named.js";\n',
+			);
+			const named = join(root, "dist/esm/discord/ui/message-attachments.named.d.ts");
+			const namedFile = "message-attachments.named.d.ts";
+			expect(readFileSync(named, "utf8")).toBe(`${source}\n//# sourceMappingURL=${namedFile}.map`);
+			expect(readFileSync(`${named}.map`, "utf8")).toBe(
+				JSON.stringify({ ...originalMap, file: namedFile }),
+			);
+			expect(existsSync(`${declaration}.map`)).toBe(false);
 		} finally {
 			rmSync(root, { force: true, recursive: true });
 		}
