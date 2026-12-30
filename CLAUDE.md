@@ -141,6 +141,9 @@ Allowed, because they add something:
 ### Public paths are an API
 
 `packages/kernel/package.json` lists every public subpath explicitly (no `./*` wildcard).
+Each module entry defines four targets in this order: `types.import` for the
+ESM declaration, `types.default` for the CommonJS declaration, `import` for
+the ESM entry point, and `default` for the CommonJS implementation.
 Moving or renaming an exported symbol breaks consumers who import that subpath:
 
 - give the new file its own `exports` entry;

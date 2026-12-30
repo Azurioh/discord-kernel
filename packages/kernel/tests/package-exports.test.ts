@@ -5,35 +5,44 @@ import { describe, expect, it } from "vitest";
 const ROOT = join(__dirname, "..");
 
 interface ExportTarget {
-	readonly types: string;
+	readonly types: { readonly import: string; readonly default: string };
+	readonly import: string;
 	readonly default: string;
+}
+
+/** The four targets of a subpath, all built from `src/<path>.ts`. */
+function targetsOf(path: string): ExportTarget {
+	return {
+		types: { import: `./dist/esm/${path}.d.ts`, default: `./dist/${path}.d.ts` },
+		import: `./dist/esm/${path}.js`,
+		default: `./dist/${path}.js`,
+	};
 }
 
 const packageExports: Readonly<Record<string, string | ExportTarget>> = JSON.parse(
 	readFileSync(join(ROOT, "package.json"), "utf8"),
 ).exports;
 
-/** Every subpath that points into the build, with its two targets. */
-const moduleExports = Object.entries(packageExports).filter(
-	(entry): entry is [string, ExportTarget] => typeof entry[1] !== "string",
-);
-
-/** The source a build target is compiled from: `./dist/a/b.js` → `src/a/b.ts`. */
-function sourceOf(target: string): string {
-	return join(ROOT, target.replace(/^\.\/dist\//, "src/").replace(/(\.d)?\.ts$|\.js$/, ".ts"));
-}
-
 describe("package exports", () => {
 	it("publishes no wildcard subpath", () => {
 		expect(Object.keys(packageExports).filter((key) => key.includes("*"))).toEqual([]);
 	});
 
-	it("points every subpath at the declaration and the script of one existing source", () => {
-		for (const [key, target] of moduleExports) {
-			expect(target.types, key).toMatch(/^\.\/dist\/.+\.d\.ts$/);
-			expect(target.default, key).toMatch(/^\.\/dist\/.+\.js$/);
-			expect(sourceOf(target.types), key).toBe(sourceOf(target.default));
-			expect(existsSync(sourceOf(target.default)), key).toBe(true);
+	it("points every subpath at the four targets of one existing source", () => {
+		for (const [key, target] of Object.entries(packageExports)) {
+			if (key === "./package.json") {
+				expect(target).toBe("./package.json");
+				continue;
+			}
+			if (typeof target === "string") {
+				expect(target, key).toBeTypeOf("object");
+				continue;
+			}
+			const path = target.default.replace(/^\.\/dist\/(.+)\.js$/, "$1");
+			expect(target, key).toEqual(targetsOf(path));
+			expect(Object.keys(target), key).toEqual(["types", "import", "default"]);
+			expect(Object.keys(target.types), key).toEqual(["import", "default"]);
+			expect(existsSync(join(ROOT, `src/${path}.ts`)), key).toBe(true);
 		}
 	});
 
@@ -41,14 +50,8 @@ describe("package exports", () => {
 		const settingsKeys = Object.keys(packageExports).filter((key) => key.startsWith("./settings"));
 
 		expect(settingsKeys.sort()).toEqual(["./settings", "./settings/testing"]);
-		expect(packageExports["./settings"]).toEqual({
-			types: "./dist/settings/index.d.ts",
-			default: "./dist/settings/index.js",
-		});
-		expect(packageExports["./settings/testing"]).toEqual({
-			types: "./dist/settings/testing/index.d.ts",
-			default: "./dist/settings/testing/index.js",
-		});
+		expect(packageExports["./settings"]).toEqual(targetsOf("settings/index"));
+		expect(packageExports["./settings/testing"]).toEqual(targetsOf("settings/testing/index"));
 	});
 });
 
@@ -93,10 +96,7 @@ describe("bot building blocks remain public (T030 m, FR-007)", () => {
 		"discord/settings/discord-guild-directory",
 		"discord/settings/guild-locale-resolver",
 	])("keeps ./%s importable at its own entry point", (subpath) => {
-		expect(packageExports[`./${subpath}`]).toEqual({
-			types: `./dist/${subpath}.d.ts`,
-			default: `./dist/${subpath}.js`,
-		});
+		expect(packageExports[`./${subpath}`]).toEqual(targetsOf(subpath));
 	});
 
 	it("keeps settings composition and its contract suite on the two settings entry points", () => {

@@ -1,0 +1,11 @@
+{
+	// Second pass over the same sources, read as ES modules: its declarations are what
+	// `import` consumers get, so their `discord.js` types are the ESM ones.
+	"extends": "./tsconfig.build.json",
+	"compilerOptions": {
+		"module": "ESNext",
+		"moduleResolution": "Bundler",
+		"outDir": "dist/esm"
+	},
+	"tsc-alias": { "resolveFullPaths": true }
+}

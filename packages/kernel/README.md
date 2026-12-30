@@ -625,7 +625,8 @@ are used.
 ## Requirements
 
 Node 22.12+, discord.js 14.27+, TypeScript 5.9. The published build is
-CommonJS with declaration files, resolved through explicit subpath `exports`.
+CommonJS with native ESM entry points. Explicit subpath `exports` select the
+matching declaration files for ESM and CommonJS consumers.
 
 ## License
 
