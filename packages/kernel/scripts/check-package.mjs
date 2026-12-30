@@ -64,11 +64,22 @@ function typeFixture({ name, subpaths }) {
 	const modules = subpaths.map((_, index) => `m${index}`);
 	return `${imports.join("\n")}
 import type { Message } from "discord.js";
-import { planMessageAttachments } from "${name}/discord/ui/message-attachments";
+import attachments, { planMessageAttachments } from "${name}/discord/ui/message-attachments";
+import * as attachmentsNamespace from "${name}/discord/ui/message-attachments";
 
 export const modules = [${modules.join(", ")}];
+type IsAny<T> = 0 extends 1 & T ? true : false;
+export const defaultIsAny: IsAny<typeof attachments> = false;
+export const defaultMethodIsAny: IsAny<typeof attachments.planMessageAttachments> = false;
+export const defaultMatchesNamed: typeof planMessageAttachments = attachments.planMessageAttachments;
+export const namespaceMatchesDefault: Omit<typeof attachmentsNamespace, "default"> = attachments;
+export const namedMatchesDefault: typeof attachments.planMessageAttachments = planMessageAttachments;
+// @ts-expect-error The CommonJS exports object has no such named export.
+export const missingExport = attachments.missingExport;
 export const plan = (message: Message) =>
 	planMessageAttachments([...message.attachments.values()], []);
+export const planViaDefault = (message: Message) =>
+	attachments.planMessageAttachments([...message.attachments.values()], []);
 `;
 }
 

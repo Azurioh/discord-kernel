@@ -1,8 +1,20 @@
-import { existsSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const ROOT = join(__dirname, "..");
+const ESM_ENTRY_SCRIPT = "build-esm-entries.mjs";
+const NESTED_ENTRY = "discord/ui/message-attachments";
 
 interface ExportTarget {
 	readonly types: { readonly import: string; readonly default: string };
@@ -24,6 +36,42 @@ const packageExports: Readonly<Record<string, string | ExportTarget>> = JSON.par
 ).exports;
 
 describe("package exports", () => {
+	it("retains the public subpaths and their source locations", () => {
+		const publicEntries = Object.fromEntries(
+			Object.entries(packageExports).map(([key, target]) => [
+				key,
+				typeof target === "string" ? target : target.default,
+			]),
+		);
+		expect(publicEntries).toMatchSnapshot();
+	});
+
+	it("generates a POSIX specifier for a nested ESM entry", () => {
+		const root = mkdtempSync(join(tmpdir(), "kernel-wrapper-"));
+		const target = targetsOf(NESTED_ENTRY);
+		try {
+			const scripts = join(root, "scripts");
+			mkdirSync(scripts);
+			mkdirSync(join(root, "dist/esm/discord/ui"), { recursive: true });
+			copyFileSync(join(ROOT, "scripts", ESM_ENTRY_SCRIPT), join(scripts, ESM_ENTRY_SCRIPT));
+			writeFileSync(
+				join(root, "package.json"),
+				JSON.stringify({ exports: { [`./${NESTED_ENTRY}`]: target, "./alias": target } }),
+			);
+			writeFileSync(join(root, target.types.import), "export declare const sample: string;\n");
+
+			execFileSync(process.execPath, [join(scripts, ESM_ENTRY_SCRIPT)]);
+			expect(readFileSync(join(root, target.import), "utf8")).toBe(
+				'export * from "../../../discord/ui/message-attachments.js";\n' +
+					'export { default } from "../../../discord/ui/message-attachments.js";\n',
+			);
+			const declaration = readFileSync(join(root, target.types.import), "utf8");
+			expect(declaration.match(/export default/g)).toHaveLength(1);
+		} finally {
+			rmSync(root, { force: true, recursive: true });
+		}
+	});
+
 	it("publishes no wildcard subpath", () => {
 		expect(Object.keys(packageExports).filter((key) => key.includes("*"))).toEqual([]);
 	});
@@ -55,50 +103,7 @@ describe("package exports", () => {
 	});
 });
 
-describe("bot building blocks remain public (T030 m, FR-007)", () => {
-	it.each([
-		"bot/bot-errors",
-		"bot/bot-lifecycle-options",
-		"bot/lifecycle-step",
-		"bot/lifecycle",
-		"bot/lifecycle-dispatcher",
-		"bot/module-status",
-		"bot/process-like",
-		"bot/stop-report",
-		"bot/in-memory-process",
-		"bot/process-handlers",
-		"discord/module-availability",
-		"discord/in-memory-module-availability",
-		"discord/settings/module-unavailable-view",
-		"discord/settings/module-disabled-view",
-		"discord/command/send-view",
-
-		"bot/assemble-modules",
-		"bot/create-bot",
-		"module/module-context",
-		"module/module",
-		"clock",
-		"logger",
-		"i18n/catalog",
-		"i18n/translator",
-		"i18n/locale",
-		"discord/i18n",
-		"discord/default-presenter",
-		"discord/command/router",
-		"discord/command/autocomplete-dispatcher",
-		"discord/command/command-deploy-rest",
-		"discord/command/in-memory-deploy-rest",
-		"discord/components/component-router",
-		"discord/events/event-router",
-		"discord/interaction/interaction-router",
-		"discord/interaction/prompt-modal",
-		"discord/interaction/prompt-modal-errors",
-		"discord/settings/discord-guild-directory",
-		"discord/settings/guild-locale-resolver",
-	])("keeps ./%s importable at its own entry point", (subpath) => {
-		expect(packageExports[`./${subpath}`]).toEqual(targetsOf(subpath));
-	});
-
+describe("settings composition and contract suite (T030 m, FR-007)", () => {
 	it("keeps settings composition and its contract suite on the two settings entry points", () => {
 		const settings = readFileSync(join(ROOT, "src/settings/index.ts"), "utf8");
 		for (const symbol of [
