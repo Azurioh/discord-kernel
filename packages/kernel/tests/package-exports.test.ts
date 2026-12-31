@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const ROOT = join(__dirname, "..");
@@ -83,7 +84,11 @@ describe("package exports", () => {
 
 			const preload = join(scripts, "simulate-windows-paths.mjs");
 			writeFileSync(preload, SIMULATE_WINDOWS_PATHS);
-			execFileSync(process.execPath, ["--import", preload, join(scripts, ESM_ENTRY_SCRIPT)]);
+			execFileSync(process.execPath, [
+				"--import",
+				pathToFileURL(preload).href,
+				join(scripts, ESM_ENTRY_SCRIPT),
+			]);
 			expect(readFileSync(join(root, target.import), "utf8")).toBe(
 				'export * from "../../../discord/ui/message-attachments.js";\n' +
 					'export { default } from "../../../discord/ui/message-attachments.js";\n',
