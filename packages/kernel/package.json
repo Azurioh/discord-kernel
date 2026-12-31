@@ -32,551 +32,1099 @@
 	"exports": {
 		"./package.json": "./package.json",
 		"./errors": {
-			"types": "./dist/errors/index.d.ts",
+			"types": {
+				"import": "./dist/esm/errors/index.d.ts",
+				"default": "./dist/errors/index.d.ts"
+			},
+			"import": "./dist/esm/errors/index.js",
 			"default": "./dist/errors/index.js"
 		},
 		"./i18n": {
-			"types": "./dist/i18n/index.d.ts",
+			"types": {
+				"import": "./dist/esm/i18n/index.d.ts",
+				"default": "./dist/i18n/index.d.ts"
+			},
+			"import": "./dist/esm/i18n/index.js",
 			"default": "./dist/i18n/index.js"
 		},
 		"./discord/components/interactive-message": {
-			"types": "./dist/discord/components/interactive-message/index.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/interactive-message/index.d.ts",
+				"default": "./dist/discord/components/interactive-message/index.d.ts"
+			},
+			"import": "./dist/esm/discord/components/interactive-message/index.js",
 			"default": "./dist/discord/components/interactive-message/index.js"
 		},
 		"./discord/components/paginator": {
-			"types": "./dist/discord/components/paginator/index.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/paginator/index.d.ts",
+				"default": "./dist/discord/components/paginator/index.d.ts"
+			},
+			"import": "./dist/esm/discord/components/paginator/index.js",
 			"default": "./dist/discord/components/paginator/index.js"
 		},
 		"./discord/components/settings-editor": {
-			"types": "./dist/discord/components/settings-editor/index.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/settings-editor/index.d.ts",
+				"default": "./dist/discord/components/settings-editor/index.d.ts"
+			},
+			"import": "./dist/esm/discord/components/settings-editor/index.js",
 			"default": "./dist/discord/components/settings-editor/index.js"
 		},
 		"./settings": {
-			"types": "./dist/settings/index.d.ts",
+			"types": {
+				"import": "./dist/esm/settings/index.d.ts",
+				"default": "./dist/settings/index.d.ts"
+			},
+			"import": "./dist/esm/settings/index.js",
 			"default": "./dist/settings/index.js"
 		},
 		"./settings/testing": {
-			"types": "./dist/settings/testing/index.d.ts",
+			"types": {
+				"import": "./dist/esm/settings/testing/index.d.ts",
+				"default": "./dist/settings/testing/index.d.ts"
+			},
+			"import": "./dist/esm/settings/testing/index.js",
 			"default": "./dist/settings/testing/index.js"
 		},
 		"./authz/authorizer": {
-			"types": "./dist/authz/authorizer.d.ts",
+			"types": {
+				"import": "./dist/esm/authz/authorizer.d.ts",
+				"default": "./dist/authz/authorizer.d.ts"
+			},
+			"import": "./dist/esm/authz/authorizer.js",
 			"default": "./dist/authz/authorizer.js"
 		},
 		"./authz/in-memory-authorizer": {
-			"types": "./dist/authz/in-memory-authorizer.d.ts",
+			"types": {
+				"import": "./dist/esm/authz/in-memory-authorizer.d.ts",
+				"default": "./dist/authz/in-memory-authorizer.d.ts"
+			},
+			"import": "./dist/esm/authz/in-memory-authorizer.js",
 			"default": "./dist/authz/in-memory-authorizer.js"
 		},
 		"./authz/require-level-guard": {
-			"types": "./dist/authz/require-level-guard.d.ts",
+			"types": {
+				"import": "./dist/esm/authz/require-level-guard.d.ts",
+				"default": "./dist/authz/require-level-guard.d.ts"
+			},
+			"import": "./dist/esm/authz/require-level-guard.js",
 			"default": "./dist/authz/require-level-guard.js"
 		},
 		"./authz/testing": {
-			"types": "./dist/authz/testing/index.d.ts",
+			"types": {
+				"import": "./dist/esm/authz/testing/index.d.ts",
+				"default": "./dist/authz/testing/index.d.ts"
+			},
+			"import": "./dist/esm/authz/testing/index.js",
 			"default": "./dist/authz/testing/index.js"
 		},
 		"./clock": {
-			"types": "./dist/clock.d.ts",
+			"types": {
+				"import": "./dist/esm/clock.d.ts",
+				"default": "./dist/clock.d.ts"
+			},
+			"import": "./dist/esm/clock.js",
 			"default": "./dist/clock.js"
 		},
 		"./color": {
-			"types": "./dist/color.d.ts",
+			"types": {
+				"import": "./dist/esm/color.d.ts",
+				"default": "./dist/color.d.ts"
+			},
+			"import": "./dist/esm/color.js",
 			"default": "./dist/color.js"
 		},
 		"./concurrency/keyed-queue": {
-			"types": "./dist/concurrency/keyed-queue.d.ts",
+			"types": {
+				"import": "./dist/esm/concurrency/keyed-queue.d.ts",
+				"default": "./dist/concurrency/keyed-queue.d.ts"
+			},
+			"import": "./dist/esm/concurrency/keyed-queue.js",
 			"default": "./dist/concurrency/keyed-queue.js"
 		},
 		"./concurrency/run-with-concurrency": {
-			"types": "./dist/concurrency/run-with-concurrency.d.ts",
+			"types": {
+				"import": "./dist/esm/concurrency/run-with-concurrency.d.ts",
+				"default": "./dist/concurrency/run-with-concurrency.d.ts"
+			},
+			"import": "./dist/esm/concurrency/run-with-concurrency.js",
 			"default": "./dist/concurrency/run-with-concurrency.js"
 		},
 		"./config/env": {
-			"types": "./dist/config/env.d.ts",
+			"types": {
+				"import": "./dist/esm/config/env.d.ts",
+				"default": "./dist/config/env.d.ts"
+			},
+			"import": "./dist/esm/config/env.js",
 			"default": "./dist/config/env.js"
 		},
 		"./config/errors": {
-			"types": "./dist/config/errors.d.ts",
+			"types": {
+				"import": "./dist/esm/config/errors.d.ts",
+				"default": "./dist/config/errors.d.ts"
+			},
+			"import": "./dist/esm/config/errors.js",
 			"default": "./dist/config/errors.js"
 		},
 		"./datetime": {
-			"types": "./dist/datetime.d.ts",
+			"types": {
+				"import": "./dist/esm/datetime.d.ts",
+				"default": "./dist/datetime.d.ts"
+			},
+			"import": "./dist/esm/datetime.js",
 			"default": "./dist/datetime.js"
 		},
 		"./discord/api-errors": {
-			"types": "./dist/discord/api-errors.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/api-errors.d.ts",
+				"default": "./dist/discord/api-errors.d.ts"
+			},
+			"import": "./dist/esm/discord/api-errors.js",
 			"default": "./dist/discord/api-errors.js"
 		},
 		"./discord/channel-exporter": {
-			"types": "./dist/discord/channel-exporter.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/channel-exporter.d.ts",
+				"default": "./dist/discord/channel-exporter.d.ts"
+			},
+			"import": "./dist/esm/discord/channel-exporter.js",
 			"default": "./dist/discord/channel-exporter.js"
 		},
 		"./discord/command/all-required": {
-			"types": "./dist/discord/command/all-required.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/all-required.d.ts",
+				"default": "./dist/discord/command/all-required.d.ts"
+			},
+			"import": "./dist/esm/discord/command/all-required.js",
 			"default": "./dist/discord/command/all-required.js"
 		},
 		"./discord/command/autocomplete-dispatcher": {
-			"types": "./dist/discord/command/autocomplete-dispatcher.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/autocomplete-dispatcher.d.ts",
+				"default": "./dist/discord/command/autocomplete-dispatcher.d.ts"
+			},
+			"import": "./dist/esm/discord/command/autocomplete-dispatcher.js",
 			"default": "./dist/discord/command/autocomplete-dispatcher.js"
 		},
 		"./discord/command/autocomplete-limits": {
-			"types": "./dist/discord/command/autocomplete-limits.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/autocomplete-limits.d.ts",
+				"default": "./dist/discord/command/autocomplete-limits.d.ts"
+			},
+			"import": "./dist/esm/discord/command/autocomplete-limits.js",
 			"default": "./dist/discord/command/autocomplete-limits.js"
 		},
 		"./discord/command/autocomplete": {
-			"types": "./dist/discord/command/autocomplete.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/autocomplete.d.ts",
+				"default": "./dist/discord/command/autocomplete.d.ts"
+			},
+			"import": "./dist/esm/discord/command/autocomplete.js",
 			"default": "./dist/discord/command/autocomplete.js"
 		},
 		"./discord/command/command-responders": {
-			"types": "./dist/discord/command/command-responders.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/command-responders.d.ts",
+				"default": "./dist/discord/command/command-responders.d.ts"
+			},
+			"import": "./dist/esm/discord/command/command-responders.js",
 			"default": "./dist/discord/command/command-responders.js"
 		},
 		"./discord/command/context": {
-			"types": "./dist/discord/command/context.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/context.d.ts",
+				"default": "./dist/discord/command/context.d.ts"
+			},
+			"import": "./dist/esm/discord/command/context.js",
 			"default": "./dist/discord/command/context.js"
 		},
 		"./discord/command/cooldown-guard": {
-			"types": "./dist/discord/command/cooldown-guard.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/cooldown-guard.d.ts",
+				"default": "./dist/discord/command/cooldown-guard.d.ts"
+			},
+			"import": "./dist/esm/discord/command/cooldown-guard.js",
 			"default": "./dist/discord/command/cooldown-guard.js"
 		},
 		"./discord/command/create-command": {
-			"types": "./dist/discord/command/create-command.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/create-command.d.ts",
+				"default": "./dist/discord/command/create-command.d.ts"
+			},
+			"import": "./dist/esm/discord/command/create-command.js",
 			"default": "./dist/discord/command/create-command.js"
 		},
 		"./discord/command/create-context-menu-command": {
-			"types": "./dist/discord/command/create-context-menu-command.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/create-context-menu-command.d.ts",
+				"default": "./dist/discord/command/create-context-menu-command.d.ts"
+			},
+			"import": "./dist/esm/discord/command/create-context-menu-command.js",
 			"default": "./dist/discord/command/create-context-menu-command.js"
 		},
 		"./discord/command/errors": {
-			"types": "./dist/discord/command/errors.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/errors.d.ts",
+				"default": "./dist/discord/command/errors.d.ts"
+			},
+			"import": "./dist/esm/discord/command/errors.js",
 			"default": "./dist/discord/command/errors.js"
 		},
 		"./discord/command/guard": {
-			"types": "./dist/discord/command/guard.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/guard.d.ts",
+				"default": "./dist/discord/command/guard.d.ts"
+			},
+			"import": "./dist/esm/discord/command/guard.js",
 			"default": "./dist/discord/command/guard.js"
 		},
 		"./discord/command/localization": {
-			"types": "./dist/discord/command/localization.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/localization.d.ts",
+				"default": "./dist/discord/command/localization.d.ts"
+			},
+			"import": "./dist/esm/discord/command/localization.js",
 			"default": "./dist/discord/command/localization.js"
 		},
 		"./discord/command/options": {
-			"types": "./dist/discord/command/options.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/options.d.ts",
+				"default": "./dist/discord/command/options.d.ts"
+			},
+			"import": "./dist/esm/discord/command/options.js",
 			"default": "./dist/discord/command/options.js"
 		},
 		"./discord/command/passes-guard": {
-			"types": "./dist/discord/command/passes-guard.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/passes-guard.d.ts",
+				"default": "./dist/discord/command/passes-guard.d.ts"
+			},
+			"import": "./dist/esm/discord/command/passes-guard.js",
 			"default": "./dist/discord/command/passes-guard.js"
 		},
 		"./discord/command/permission-guard": {
-			"types": "./dist/discord/command/permission-guard.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/permission-guard.d.ts",
+				"default": "./dist/discord/command/permission-guard.d.ts"
+			},
+			"import": "./dist/esm/discord/command/permission-guard.js",
 			"default": "./dist/discord/command/permission-guard.js"
 		},
 		"./discord/command/render-command-failure": {
-			"types": "./dist/discord/command/render-command-failure.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/render-command-failure.d.ts",
+				"default": "./dist/discord/command/render-command-failure.d.ts"
+			},
+			"import": "./dist/esm/discord/command/render-command-failure.js",
 			"default": "./dist/discord/command/render-command-failure.js"
 		},
 		"./discord/command/route-key": {
-			"types": "./dist/discord/command/route-key.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/route-key.d.ts",
+				"default": "./dist/discord/command/route-key.d.ts"
+			},
+			"import": "./dist/esm/discord/command/route-key.js",
 			"default": "./dist/discord/command/route-key.js"
 		},
 		"./discord/command/router": {
-			"types": "./dist/discord/command/router.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/router.d.ts",
+				"default": "./dist/discord/command/router.d.ts"
+			},
+			"import": "./dist/esm/discord/command/router.js",
 			"default": "./dist/discord/command/router.js"
 		},
 		"./discord/command/send-view": {
-			"types": "./dist/discord/command/send-view.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/send-view.d.ts",
+				"default": "./dist/discord/command/send-view.d.ts"
+			},
+			"import": "./dist/esm/discord/command/send-view.js",
 			"default": "./dist/discord/command/send-view.js"
 		},
 		"./discord/command/types": {
-			"types": "./dist/discord/command/types.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/types.d.ts",
+				"default": "./dist/discord/command/types.d.ts"
+			},
+			"import": "./dist/esm/discord/command/types.js",
 			"default": "./dist/discord/command/types.js"
 		},
 		"./discord/components/component-access": {
-			"types": "./dist/discord/components/component-access.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/component-access.d.ts",
+				"default": "./dist/discord/components/component-access.d.ts"
+			},
+			"import": "./dist/esm/discord/components/component-access.js",
 			"default": "./dist/discord/components/component-access.js"
 		},
 		"./discord/components/component-router": {
-			"types": "./dist/discord/components/component-router.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/component-router.d.ts",
+				"default": "./dist/discord/components/component-router.d.ts"
+			},
+			"import": "./dist/esm/discord/components/component-router.js",
 			"default": "./dist/discord/components/component-router.js"
 		},
 		"./discord/components/interactive-message/index": {
-			"types": "./dist/discord/components/interactive-message/index.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/interactive-message/index.d.ts",
+				"default": "./dist/discord/components/interactive-message/index.d.ts"
+			},
+			"import": "./dist/esm/discord/components/interactive-message/index.js",
 			"default": "./dist/discord/components/interactive-message/index.js"
 		},
 		"./discord/components/interactive-message/interactive-message-collector": {
-			"types": "./dist/discord/components/interactive-message/interactive-message-collector.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/interactive-message/interactive-message-collector.d.ts",
+				"default": "./dist/discord/components/interactive-message/interactive-message-collector.d.ts"
+			},
+			"import": "./dist/esm/discord/components/interactive-message/interactive-message-collector.js",
 			"default": "./dist/discord/components/interactive-message/interactive-message-collector.js"
 		},
 		"./discord/components/interactive-message/mount-interactive-message": {
-			"types": "./dist/discord/components/interactive-message/mount-interactive-message.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/interactive-message/mount-interactive-message.d.ts",
+				"default": "./dist/discord/components/interactive-message/mount-interactive-message.d.ts"
+			},
+			"import": "./dist/esm/discord/components/interactive-message/mount-interactive-message.js",
 			"default": "./dist/discord/components/interactive-message/mount-interactive-message.js"
 		},
 		"./discord/components/interactive-message/state-store": {
-			"types": "./dist/discord/components/interactive-message/state-store.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/interactive-message/state-store.d.ts",
+				"default": "./dist/discord/components/interactive-message/state-store.d.ts"
+			},
+			"import": "./dist/esm/discord/components/interactive-message/state-store.js",
 			"default": "./dist/discord/components/interactive-message/state-store.js"
 		},
 		"./discord/components/paginator/index": {
-			"types": "./dist/discord/components/paginator/index.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/paginator/index.d.ts",
+				"default": "./dist/discord/components/paginator/index.d.ts"
+			},
+			"import": "./dist/esm/discord/components/paginator/index.js",
 			"default": "./dist/discord/components/paginator/index.js"
 		},
 		"./discord/components/paginator/mount-paginator": {
-			"types": "./dist/discord/components/paginator/mount-paginator.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/paginator/mount-paginator.d.ts",
+				"default": "./dist/discord/components/paginator/mount-paginator.d.ts"
+			},
+			"import": "./dist/esm/discord/components/paginator/mount-paginator.js",
 			"default": "./dist/discord/components/paginator/mount-paginator.js"
 		},
 		"./discord/components/paginator/page-state": {
-			"types": "./dist/discord/components/paginator/page-state.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/paginator/page-state.d.ts",
+				"default": "./dist/discord/components/paginator/page-state.d.ts"
+			},
+			"import": "./dist/esm/discord/components/paginator/page-state.js",
 			"default": "./dist/discord/components/paginator/page-state.js"
 		},
 		"./discord/components/paginator/paginator-buttons": {
-			"types": "./dist/discord/components/paginator/paginator-buttons.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/paginator/paginator-buttons.d.ts",
+				"default": "./dist/discord/components/paginator/paginator-buttons.d.ts"
+			},
+			"import": "./dist/esm/discord/components/paginator/paginator-buttons.js",
 			"default": "./dist/discord/components/paginator/paginator-buttons.js"
 		},
 		"./discord/components/paginator/paginator-view": {
-			"types": "./dist/discord/components/paginator/paginator-view.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/paginator/paginator-view.d.ts",
+				"default": "./dist/discord/components/paginator/paginator-view.d.ts"
+			},
+			"import": "./dist/esm/discord/components/paginator/paginator-view.js",
 			"default": "./dist/discord/components/paginator/paginator-view.js"
 		},
 		"./discord/components/persistent-paginator": {
-			"types": "./dist/discord/components/persistent-paginator.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/persistent-paginator.d.ts",
+				"default": "./dist/discord/components/persistent-paginator.d.ts"
+			},
+			"import": "./dist/esm/discord/components/persistent-paginator.js",
 			"default": "./dist/discord/components/persistent-paginator.js"
 		},
 		"./discord/components/settings-editor/index": {
-			"types": "./dist/discord/components/settings-editor/index.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/settings-editor/index.d.ts",
+				"default": "./dist/discord/components/settings-editor/index.d.ts"
+			},
+			"import": "./dist/esm/discord/components/settings-editor/index.js",
 			"default": "./dist/discord/components/settings-editor/index.js"
 		},
 		"./discord/components/settings-editor/mount-settings-editor": {
-			"types": "./dist/discord/components/settings-editor/mount-settings-editor.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/settings-editor/mount-settings-editor.d.ts",
+				"default": "./dist/discord/components/settings-editor/mount-settings-editor.d.ts"
+			},
+			"import": "./dist/esm/discord/components/settings-editor/mount-settings-editor.js",
 			"default": "./dist/discord/components/settings-editor/mount-settings-editor.js"
 		},
 		"./discord/components/settings-editor/navigation": {
-			"types": "./dist/discord/components/settings-editor/navigation.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/settings-editor/navigation.d.ts",
+				"default": "./dist/discord/components/settings-editor/navigation.d.ts"
+			},
+			"import": "./dist/esm/discord/components/settings-editor/navigation.js",
 			"default": "./dist/discord/components/settings-editor/navigation.js"
 		},
 		"./discord/components/settings-editor/settings-editor-card.view": {
-			"types": "./dist/discord/components/settings-editor/settings-editor-card.view.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/settings-editor/settings-editor-card.view.d.ts",
+				"default": "./dist/discord/components/settings-editor/settings-editor-card.view.d.ts"
+			},
+			"import": "./dist/esm/discord/components/settings-editor/settings-editor-card.view.js",
 			"default": "./dist/discord/components/settings-editor/settings-editor-card.view.js"
 		},
 		"./discord/components/settings-editor/settings-editor-field-modal": {
-			"types": "./dist/discord/components/settings-editor/settings-editor-field-modal.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/settings-editor/settings-editor-field-modal.d.ts",
+				"default": "./dist/discord/components/settings-editor/settings-editor-field-modal.d.ts"
+			},
+			"import": "./dist/esm/discord/components/settings-editor/settings-editor-field-modal.js",
 			"default": "./dist/discord/components/settings-editor/settings-editor-field-modal.js"
 		},
 		"./discord/components/settings-editor/settings-editor-field-values": {
-			"types": "./dist/discord/components/settings-editor/settings-editor-field-values.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/settings-editor/settings-editor-field-values.d.ts",
+				"default": "./dist/discord/components/settings-editor/settings-editor-field-values.d.ts"
+			},
+			"import": "./dist/esm/discord/components/settings-editor/settings-editor-field-values.js",
 			"default": "./dist/discord/components/settings-editor/settings-editor-field-values.js"
 		},
 		"./discord/components/settings-editor/settings-editor-fields": {
-			"types": "./dist/discord/components/settings-editor/settings-editor-fields.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/settings-editor/settings-editor-fields.d.ts",
+				"default": "./dist/discord/components/settings-editor/settings-editor-fields.d.ts"
+			},
+			"import": "./dist/esm/discord/components/settings-editor/settings-editor-fields.js",
 			"default": "./dist/discord/components/settings-editor/settings-editor-fields.js"
 		},
 		"./discord/components/settings-editor/settings-editor.view": {
-			"types": "./dist/discord/components/settings-editor/settings-editor.view.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/components/settings-editor/settings-editor.view.d.ts",
+				"default": "./dist/discord/components/settings-editor/settings-editor.view.d.ts"
+			},
+			"import": "./dist/esm/discord/components/settings-editor/settings-editor.view.js",
 			"default": "./dist/discord/components/settings-editor/settings-editor.view.js"
 		},
 		"./discord/default-presenter": {
-			"types": "./dist/discord/default-presenter.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/default-presenter.d.ts",
+				"default": "./dist/discord/default-presenter.d.ts"
+			},
+			"import": "./dist/esm/discord/default-presenter.js",
 			"default": "./dist/discord/default-presenter.js"
 		},
 		"./discord/events/create-event": {
-			"types": "./dist/discord/events/create-event.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/events/create-event.d.ts",
+				"default": "./dist/discord/events/create-event.d.ts"
+			},
+			"import": "./dist/esm/discord/events/create-event.js",
 			"default": "./dist/discord/events/create-event.js"
 		},
 		"./discord/events/event-router": {
-			"types": "./dist/discord/events/event-router.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/events/event-router.d.ts",
+				"default": "./dist/discord/events/event-router.d.ts"
+			},
+			"import": "./dist/esm/discord/events/event-router.js",
 			"default": "./dist/discord/events/event-router.js"
 		},
 		"./discord/events/types": {
-			"types": "./dist/discord/events/types.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/events/types.d.ts",
+				"default": "./dist/discord/events/types.d.ts"
+			},
+			"import": "./dist/esm/discord/events/types.js",
 			"default": "./dist/discord/events/types.js"
 		},
 		"./discord/i18n": {
-			"types": "./dist/discord/i18n.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/i18n.d.ts",
+				"default": "./dist/discord/i18n.d.ts"
+			},
+			"import": "./dist/esm/discord/i18n.js",
 			"default": "./dist/discord/i18n.js"
 		},
 		"./discord/in-memory-channel-exporter": {
-			"types": "./dist/discord/in-memory-channel-exporter.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/in-memory-channel-exporter.d.ts",
+				"default": "./dist/discord/in-memory-channel-exporter.d.ts"
+			},
+			"import": "./dist/esm/discord/in-memory-channel-exporter.js",
 			"default": "./dist/discord/in-memory-channel-exporter.js"
 		},
 		"./discord/interaction/button": {
-			"types": "./dist/discord/interaction/button.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/interaction/button.d.ts",
+				"default": "./dist/discord/interaction/button.d.ts"
+			},
+			"import": "./dist/esm/discord/interaction/button.js",
 			"default": "./dist/discord/interaction/button.js"
 		},
 		"./discord/interaction/fixed-locale-resolver": {
-			"types": "./dist/discord/interaction/fixed-locale-resolver.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/interaction/fixed-locale-resolver.d.ts",
+				"default": "./dist/discord/interaction/fixed-locale-resolver.d.ts"
+			},
+			"import": "./dist/esm/discord/interaction/fixed-locale-resolver.js",
 			"default": "./dist/discord/interaction/fixed-locale-resolver.js"
 		},
 		"./discord/interaction/interaction-locale": {
-			"types": "./dist/discord/interaction/interaction-locale.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/interaction/interaction-locale.d.ts",
+				"default": "./dist/discord/interaction/interaction-locale.d.ts"
+			},
+			"import": "./dist/esm/discord/interaction/interaction-locale.js",
 			"default": "./dist/discord/interaction/interaction-locale.js"
 		},
 		"./discord/interaction/interaction-router": {
-			"types": "./dist/discord/interaction/interaction-router.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/interaction/interaction-router.d.ts",
+				"default": "./dist/discord/interaction/interaction-router.d.ts"
+			},
+			"import": "./dist/esm/discord/interaction/interaction-router.js",
 			"default": "./dist/discord/interaction/interaction-router.js"
 		},
 		"./discord/interaction/locale-resolver": {
-			"types": "./dist/discord/interaction/locale-resolver.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/interaction/locale-resolver.d.ts",
+				"default": "./dist/discord/interaction/locale-resolver.d.ts"
+			},
+			"import": "./dist/esm/discord/interaction/locale-resolver.js",
 			"default": "./dist/discord/interaction/locale-resolver.js"
 		},
 		"./discord/interaction/prompt-modal": {
-			"types": "./dist/discord/interaction/prompt-modal.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/interaction/prompt-modal.d.ts",
+				"default": "./dist/discord/interaction/prompt-modal.d.ts"
+			},
+			"import": "./dist/esm/discord/interaction/prompt-modal.js",
 			"default": "./dist/discord/interaction/prompt-modal.js"
 		},
 		"./discord/interaction/prompt-modal-errors": {
-			"types": "./dist/discord/interaction/prompt-modal-errors.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/interaction/prompt-modal-errors.d.ts",
+				"default": "./dist/discord/interaction/prompt-modal-errors.d.ts"
+			},
+			"import": "./dist/esm/discord/interaction/prompt-modal-errors.js",
 			"default": "./dist/discord/interaction/prompt-modal-errors.js"
 		},
 		"./discord/interaction/modal": {
-			"types": "./dist/discord/interaction/modal.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/interaction/modal.d.ts",
+				"default": "./dist/discord/interaction/modal.d.ts"
+			},
+			"import": "./dist/esm/discord/interaction/modal.js",
 			"default": "./dist/discord/interaction/modal.js"
 		},
 		"./discord/interaction/select-bounds": {
-			"types": "./dist/discord/interaction/select-bounds.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/interaction/select-bounds.d.ts",
+				"default": "./dist/discord/interaction/select-bounds.d.ts"
+			},
+			"import": "./dist/esm/discord/interaction/select-bounds.js",
 			"default": "./dist/discord/interaction/select-bounds.js"
 		},
 		"./discord/interaction/select-menu": {
-			"types": "./dist/discord/interaction/select-menu.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/interaction/select-menu.d.ts",
+				"default": "./dist/discord/interaction/select-menu.d.ts"
+			},
+			"import": "./dist/esm/discord/interaction/select-menu.js",
 			"default": "./dist/discord/interaction/select-menu.js"
 		},
 		"./discord/permissions": {
-			"types": "./dist/discord/permissions.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/permissions.d.ts",
+				"default": "./dist/discord/permissions.d.ts"
+			},
+			"import": "./dist/esm/discord/permissions.js",
 			"default": "./dist/discord/permissions.js"
 		},
 		"./discord/placeholder-registry-errors": {
-			"types": "./dist/discord/placeholder-registry-errors.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/placeholder-registry-errors.d.ts",
+				"default": "./dist/discord/placeholder-registry-errors.d.ts"
+			},
+			"import": "./dist/esm/discord/placeholder-registry-errors.js",
 			"default": "./dist/discord/placeholder-registry-errors.js"
 		},
 		"./discord/placeholder-registry": {
-			"types": "./dist/discord/placeholder-registry.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/placeholder-registry.d.ts",
+				"default": "./dist/discord/placeholder-registry.d.ts"
+			},
+			"import": "./dist/esm/discord/placeholder-registry.js",
 			"default": "./dist/discord/placeholder-registry.js"
 		},
 		"./discord/presenter": {
-			"types": "./dist/discord/presenter.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/presenter.d.ts",
+				"default": "./dist/discord/presenter.d.ts"
+			},
+			"import": "./dist/esm/discord/presenter.js",
 			"default": "./dist/discord/presenter.js"
 		},
 		"./discord/settings/discord-guild-directory": {
-			"types": "./dist/discord/settings/discord-guild-directory.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/settings/discord-guild-directory.d.ts",
+				"default": "./dist/discord/settings/discord-guild-directory.d.ts"
+			},
+			"import": "./dist/esm/discord/settings/discord-guild-directory.js",
 			"default": "./dist/discord/settings/discord-guild-directory.js"
 		},
 		"./discord/settings/guild-locale-resolver": {
-			"types": "./dist/discord/settings/guild-locale-resolver.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/settings/guild-locale-resolver.d.ts",
+				"default": "./dist/discord/settings/guild-locale-resolver.d.ts"
+			},
+			"import": "./dist/esm/discord/settings/guild-locale-resolver.js",
 			"default": "./dist/discord/settings/guild-locale-resolver.js"
 		},
 		"./discord/settings/require-configured": {
-			"types": "./dist/discord/settings/require-configured.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/settings/require-configured.d.ts",
+				"default": "./dist/discord/settings/require-configured.d.ts"
+			},
+			"import": "./dist/esm/discord/settings/require-configured.js",
 			"default": "./dist/discord/settings/require-configured.js"
 		},
 		"./discord/ui/color-aliases": {
-			"types": "./dist/discord/ui/color-aliases.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/ui/color-aliases.d.ts",
+				"default": "./dist/discord/ui/color-aliases.d.ts"
+			},
+			"import": "./dist/esm/discord/ui/color-aliases.js",
 			"default": "./dist/discord/ui/color-aliases.js"
 		},
 		"./discord/ui/color-input-errors": {
-			"types": "./dist/discord/ui/color-input-errors.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/ui/color-input-errors.d.ts",
+				"default": "./dist/discord/ui/color-input-errors.d.ts"
+			},
+			"import": "./dist/esm/discord/ui/color-input-errors.js",
 			"default": "./dist/discord/ui/color-input-errors.js"
 		},
 		"./discord/ui/color-input": {
-			"types": "./dist/discord/ui/color-input.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/ui/color-input.d.ts",
+				"default": "./dist/discord/ui/color-input.d.ts"
+			},
+			"import": "./dist/esm/discord/ui/color-input.js",
 			"default": "./dist/discord/ui/color-input.js"
 		},
 		"./discord/ui/colors": {
-			"types": "./dist/discord/ui/colors.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/ui/colors.d.ts",
+				"default": "./dist/discord/ui/colors.d.ts"
+			},
+			"import": "./dist/esm/discord/ui/colors.js",
 			"default": "./dist/discord/ui/colors.js"
 		},
 		"./discord/ui/embed": {
-			"types": "./dist/discord/ui/embed.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/ui/embed.d.ts",
+				"default": "./dist/discord/ui/embed.d.ts"
+			},
+			"import": "./dist/esm/discord/ui/embed.js",
 			"default": "./dist/discord/ui/embed.js"
 		},
 		"./discord/ui/message-attachments": {
-			"types": "./dist/discord/ui/message-attachments.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/ui/message-attachments.d.ts",
+				"default": "./dist/discord/ui/message-attachments.d.ts"
+			},
+			"import": "./dist/esm/discord/ui/message-attachments.js",
 			"default": "./dist/discord/ui/message-attachments.js"
 		},
 		"./discord/view/render-view": {
-			"types": "./dist/discord/view/render-view.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/view/render-view.d.ts",
+				"default": "./dist/discord/view/render-view.d.ts"
+			},
+			"import": "./dist/esm/discord/view/render-view.js",
 			"default": "./dist/discord/view/render-view.js"
 		},
 		"./discord/view/view": {
-			"types": "./dist/discord/view/view.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/view/view.d.ts",
+				"default": "./dist/discord/view/view.d.ts"
+			},
+			"import": "./dist/esm/discord/view/view.js",
 			"default": "./dist/discord/view/view.js"
 		},
 		"./discord/view/view-errors": {
-			"types": "./dist/discord/view/view-errors.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/view/view-errors.d.ts",
+				"default": "./dist/discord/view/view-errors.d.ts"
+			},
+			"import": "./dist/esm/discord/view/view-errors.js",
 			"default": "./dist/discord/view/view-errors.js"
 		},
 		"./discord/view/view-layout": {
-			"types": "./dist/discord/view/view-layout.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/view/view-layout.d.ts",
+				"default": "./dist/discord/view/view-layout.d.ts"
+			},
+			"import": "./dist/esm/discord/view/view-layout.js",
 			"default": "./dist/discord/view/view-layout.js"
 		},
 		"./discord/view/view-limits": {
-			"types": "./dist/discord/view/view-limits.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/view/view-limits.d.ts",
+				"default": "./dist/discord/view/view-limits.d.ts"
+			},
+			"import": "./dist/esm/discord/view/view-limits.js",
 			"default": "./dist/discord/view/view-limits.js"
 		},
 		"./errors/business-error": {
-			"types": "./dist/errors/business-error.d.ts",
+			"types": {
+				"import": "./dist/esm/errors/business-error.d.ts",
+				"default": "./dist/errors/business-error.d.ts"
+			},
+			"import": "./dist/esm/errors/business-error.js",
 			"default": "./dist/errors/business-error.js"
 		},
 		"./errors/describe-error": {
-			"types": "./dist/errors/describe-error.d.ts",
+			"types": {
+				"import": "./dist/esm/errors/describe-error.d.ts",
+				"default": "./dist/errors/describe-error.d.ts"
+			},
+			"import": "./dist/esm/errors/describe-error.js",
 			"default": "./dist/errors/describe-error.js"
 		},
 		"./errors/error-message": {
-			"types": "./dist/errors/error-message.d.ts",
+			"types": {
+				"import": "./dist/esm/errors/error-message.d.ts",
+				"default": "./dist/errors/error-message.d.ts"
+			},
+			"import": "./dist/esm/errors/error-message.js",
 			"default": "./dist/errors/error-message.js"
 		},
 		"./errors/incident-ref": {
-			"types": "./dist/errors/incident-ref.d.ts",
+			"types": {
+				"import": "./dist/esm/errors/incident-ref.d.ts",
+				"default": "./dist/errors/incident-ref.d.ts"
+			},
+			"import": "./dist/esm/errors/incident-ref.js",
 			"default": "./dist/errors/incident-ref.js"
 		},
 		"./errors/index": {
-			"types": "./dist/errors/index.d.ts",
+			"types": {
+				"import": "./dist/esm/errors/index.d.ts",
+				"default": "./dist/errors/index.d.ts"
+			},
+			"import": "./dist/esm/errors/index.js",
 			"default": "./dist/errors/index.js"
 		},
 		"./i18n/business-message": {
-			"types": "./dist/i18n/business-message.d.ts",
+			"types": {
+				"import": "./dist/esm/i18n/business-message.d.ts",
+				"default": "./dist/i18n/business-message.d.ts"
+			},
+			"import": "./dist/esm/i18n/business-message.js",
 			"default": "./dist/i18n/business-message.js"
 		},
 		"./i18n/catalog": {
-			"types": "./dist/i18n/catalog.d.ts",
+			"types": {
+				"import": "./dist/esm/i18n/catalog.d.ts",
+				"default": "./dist/i18n/catalog.d.ts"
+			},
+			"import": "./dist/esm/i18n/catalog.js",
 			"default": "./dist/i18n/catalog.js"
 		},
 		"./i18n/errors": {
-			"types": "./dist/i18n/errors.d.ts",
+			"types": {
+				"import": "./dist/esm/i18n/errors.d.ts",
+				"default": "./dist/i18n/errors.d.ts"
+			},
+			"import": "./dist/esm/i18n/errors.js",
 			"default": "./dist/i18n/errors.js"
 		},
 		"./i18n/index": {
-			"types": "./dist/i18n/index.d.ts",
+			"types": {
+				"import": "./dist/esm/i18n/index.d.ts",
+				"default": "./dist/i18n/index.d.ts"
+			},
+			"import": "./dist/esm/i18n/index.js",
 			"default": "./dist/i18n/index.js"
 		},
 		"./i18n/locale": {
-			"types": "./dist/i18n/locale.d.ts",
+			"types": {
+				"import": "./dist/esm/i18n/locale.d.ts",
+				"default": "./dist/i18n/locale.d.ts"
+			},
+			"import": "./dist/esm/i18n/locale.js",
 			"default": "./dist/i18n/locale.js"
 		},
 		"./i18n/translator": {
-			"types": "./dist/i18n/translator.d.ts",
+			"types": {
+				"import": "./dist/esm/i18n/translator.d.ts",
+				"default": "./dist/i18n/translator.d.ts"
+			},
+			"import": "./dist/esm/i18n/translator.js",
 			"default": "./dist/i18n/translator.js"
 		},
 		"./in-memory-logger": {
-			"types": "./dist/in-memory-logger.d.ts",
+			"types": {
+				"import": "./dist/esm/in-memory-logger.d.ts",
+				"default": "./dist/in-memory-logger.d.ts"
+			},
+			"import": "./dist/esm/in-memory-logger.js",
 			"default": "./dist/in-memory-logger.js"
 		},
 		"./logger": {
-			"types": "./dist/logger.d.ts",
+			"types": {
+				"import": "./dist/esm/logger.d.ts",
+				"default": "./dist/logger.d.ts"
+			},
+			"import": "./dist/esm/logger.js",
 			"default": "./dist/logger.js"
 		},
 		"./module/module": {
-			"types": "./dist/module/module.d.ts",
+			"types": {
+				"import": "./dist/esm/module/module.d.ts",
+				"default": "./dist/module/module.d.ts"
+			},
+			"import": "./dist/esm/module/module.js",
 			"default": "./dist/module/module.js"
 		},
 		"./persistence/database": {
-			"types": "./dist/persistence/database.d.ts",
+			"types": {
+				"import": "./dist/esm/persistence/database.d.ts",
+				"default": "./dist/persistence/database.d.ts"
+			},
+			"import": "./dist/esm/persistence/database.js",
 			"default": "./dist/persistence/database.js"
 		},
 		"./persistence/in-memory-database": {
-			"types": "./dist/persistence/in-memory-database.d.ts",
+			"types": {
+				"import": "./dist/esm/persistence/in-memory-database.d.ts",
+				"default": "./dist/persistence/in-memory-database.d.ts"
+			},
+			"import": "./dist/esm/persistence/in-memory-database.js",
 			"default": "./dist/persistence/in-memory-database.js"
 		},
 		"./persistence/in-memory-migration-runner": {
-			"types": "./dist/persistence/in-memory-migration-runner.d.ts",
+			"types": {
+				"import": "./dist/esm/persistence/in-memory-migration-runner.d.ts",
+				"default": "./dist/persistence/in-memory-migration-runner.d.ts"
+			},
+			"import": "./dist/esm/persistence/in-memory-migration-runner.js",
 			"default": "./dist/persistence/in-memory-migration-runner.js"
 		},
 		"./persistence/migration-runner": {
-			"types": "./dist/persistence/migration-runner.d.ts",
+			"types": {
+				"import": "./dist/esm/persistence/migration-runner.d.ts",
+				"default": "./dist/persistence/migration-runner.d.ts"
+			},
+			"import": "./dist/esm/persistence/migration-runner.js",
 			"default": "./dist/persistence/migration-runner.js"
 		},
 		"./persistence/testing": {
-			"types": "./dist/persistence/testing/index.d.ts",
+			"types": {
+				"import": "./dist/esm/persistence/testing/index.d.ts",
+				"default": "./dist/persistence/testing/index.d.ts"
+			},
+			"import": "./dist/esm/persistence/testing/index.js",
 			"default": "./dist/persistence/testing/index.js"
 		},
 		"./resilience/retry": {
-			"types": "./dist/resilience/retry.d.ts",
+			"types": {
+				"import": "./dist/esm/resilience/retry.d.ts",
+				"default": "./dist/resilience/retry.d.ts"
+			},
+			"import": "./dist/esm/resilience/retry.js",
 			"default": "./dist/resilience/retry.js"
 		},
 		"./scheduler/errors": {
-			"types": "./dist/scheduler/errors.d.ts",
+			"types": {
+				"import": "./dist/esm/scheduler/errors.d.ts",
+				"default": "./dist/scheduler/errors.d.ts"
+			},
+			"import": "./dist/esm/scheduler/errors.js",
 			"default": "./dist/scheduler/errors.js"
 		},
 		"./scheduler/in-memory-scheduler": {
-			"types": "./dist/scheduler/in-memory-scheduler.d.ts",
+			"types": {
+				"import": "./dist/esm/scheduler/in-memory-scheduler.d.ts",
+				"default": "./dist/scheduler/in-memory-scheduler.d.ts"
+			},
+			"import": "./dist/esm/scheduler/in-memory-scheduler.js",
 			"default": "./dist/scheduler/in-memory-scheduler.js"
 		},
 		"./scheduler/scheduler": {
-			"types": "./dist/scheduler/scheduler.d.ts",
+			"types": {
+				"import": "./dist/esm/scheduler/scheduler.d.ts",
+				"default": "./dist/scheduler/scheduler.d.ts"
+			},
+			"import": "./dist/esm/scheduler/scheduler.js",
 			"default": "./dist/scheduler/scheduler.js"
 		},
 		"./testing/contract-runner": {
-			"types": "./dist/testing/contract-runner.d.ts",
+			"types": {
+				"import": "./dist/esm/testing/contract-runner.d.ts",
+				"default": "./dist/testing/contract-runner.d.ts"
+			},
+			"import": "./dist/esm/testing/contract-runner.js",
 			"default": "./dist/testing/contract-runner.js"
 		},
 		"./bot/bot-errors": {
-			"types": "./dist/bot/bot-errors.d.ts",
+			"types": {
+				"import": "./dist/esm/bot/bot-errors.d.ts",
+				"default": "./dist/bot/bot-errors.d.ts"
+			},
+			"import": "./dist/esm/bot/bot-errors.js",
 			"default": "./dist/bot/bot-errors.js"
 		},
 		"./bot/assemble-modules": {
-			"types": "./dist/bot/assemble-modules.d.ts",
+			"types": {
+				"import": "./dist/esm/bot/assemble-modules.d.ts",
+				"default": "./dist/bot/assemble-modules.d.ts"
+			},
+			"import": "./dist/esm/bot/assemble-modules.js",
 			"default": "./dist/bot/assemble-modules.js"
 		},
 		"./bot/create-bot": {
-			"types": "./dist/bot/create-bot.d.ts",
+			"types": {
+				"import": "./dist/esm/bot/create-bot.d.ts",
+				"default": "./dist/bot/create-bot.d.ts"
+			},
+			"import": "./dist/esm/bot/create-bot.js",
 			"default": "./dist/bot/create-bot.js"
 		},
 		"./module/module-context": {
-			"types": "./dist/module/module-context.d.ts",
+			"types": {
+				"import": "./dist/esm/module/module-context.d.ts",
+				"default": "./dist/module/module-context.d.ts"
+			},
+			"import": "./dist/esm/module/module-context.js",
 			"default": "./dist/module/module-context.js"
 		},
 		"./discord/command/command-deploy-rest": {
-			"types": "./dist/discord/command/command-deploy-rest.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/command-deploy-rest.d.ts",
+				"default": "./dist/discord/command/command-deploy-rest.d.ts"
+			},
+			"import": "./dist/esm/discord/command/command-deploy-rest.js",
 			"default": "./dist/discord/command/command-deploy-rest.js"
 		},
 		"./discord/command/in-memory-deploy-rest": {
-			"types": "./dist/discord/command/in-memory-deploy-rest.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/command/in-memory-deploy-rest.d.ts",
+				"default": "./dist/discord/command/in-memory-deploy-rest.d.ts"
+			},
+			"import": "./dist/esm/discord/command/in-memory-deploy-rest.js",
 			"default": "./dist/discord/command/in-memory-deploy-rest.js"
 		},
 		"./bot/bot-lifecycle-options": {
-			"types": "./dist/bot/bot-lifecycle-options.d.ts",
+			"types": {
+				"import": "./dist/esm/bot/bot-lifecycle-options.d.ts",
+				"default": "./dist/bot/bot-lifecycle-options.d.ts"
+			},
+			"import": "./dist/esm/bot/bot-lifecycle-options.js",
 			"default": "./dist/bot/bot-lifecycle-options.js"
 		},
 		"./bot/lifecycle-step": {
-			"types": "./dist/bot/lifecycle-step.d.ts",
+			"types": {
+				"import": "./dist/esm/bot/lifecycle-step.d.ts",
+				"default": "./dist/bot/lifecycle-step.d.ts"
+			},
+			"import": "./dist/esm/bot/lifecycle-step.js",
 			"default": "./dist/bot/lifecycle-step.js"
 		},
 		"./bot/lifecycle": {
-			"types": "./dist/bot/lifecycle.d.ts",
+			"types": {
+				"import": "./dist/esm/bot/lifecycle.d.ts",
+				"default": "./dist/bot/lifecycle.d.ts"
+			},
+			"import": "./dist/esm/bot/lifecycle.js",
 			"default": "./dist/bot/lifecycle.js"
 		},
 		"./bot/lifecycle-dispatcher": {
-			"types": "./dist/bot/lifecycle-dispatcher.d.ts",
+			"types": {
+				"import": "./dist/esm/bot/lifecycle-dispatcher.d.ts",
+				"default": "./dist/bot/lifecycle-dispatcher.d.ts"
+			},
+			"import": "./dist/esm/bot/lifecycle-dispatcher.js",
 			"default": "./dist/bot/lifecycle-dispatcher.js"
 		},
 		"./bot/module-status": {
-			"types": "./dist/bot/module-status.d.ts",
+			"types": {
+				"import": "./dist/esm/bot/module-status.d.ts",
+				"default": "./dist/bot/module-status.d.ts"
+			},
+			"import": "./dist/esm/bot/module-status.js",
 			"default": "./dist/bot/module-status.js"
 		},
 		"./bot/process-like": {
-			"types": "./dist/bot/process-like.d.ts",
+			"types": {
+				"import": "./dist/esm/bot/process-like.d.ts",
+				"default": "./dist/bot/process-like.d.ts"
+			},
+			"import": "./dist/esm/bot/process-like.js",
 			"default": "./dist/bot/process-like.js"
 		},
 		"./bot/stop-report": {
-			"types": "./dist/bot/stop-report.d.ts",
+			"types": {
+				"import": "./dist/esm/bot/stop-report.d.ts",
+				"default": "./dist/bot/stop-report.d.ts"
+			},
+			"import": "./dist/esm/bot/stop-report.js",
 			"default": "./dist/bot/stop-report.js"
 		},
 		"./bot/in-memory-process": {
-			"types": "./dist/bot/in-memory-process.d.ts",
+			"types": {
+				"import": "./dist/esm/bot/in-memory-process.d.ts",
+				"default": "./dist/bot/in-memory-process.d.ts"
+			},
+			"import": "./dist/esm/bot/in-memory-process.js",
 			"default": "./dist/bot/in-memory-process.js"
 		},
 		"./bot/process-handlers": {
-			"types": "./dist/bot/process-handlers.d.ts",
+			"types": {
+				"import": "./dist/esm/bot/process-handlers.d.ts",
+				"default": "./dist/bot/process-handlers.d.ts"
+			},
+			"import": "./dist/esm/bot/process-handlers.js",
 			"default": "./dist/bot/process-handlers.js"
 		},
 		"./discord/module-availability": {
-			"types": "./dist/discord/module-availability.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/module-availability.d.ts",
+				"default": "./dist/discord/module-availability.d.ts"
+			},
+			"import": "./dist/esm/discord/module-availability.js",
 			"default": "./dist/discord/module-availability.js"
 		},
 		"./discord/in-memory-module-availability": {
-			"types": "./dist/discord/in-memory-module-availability.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/in-memory-module-availability.d.ts",
+				"default": "./dist/discord/in-memory-module-availability.d.ts"
+			},
+			"import": "./dist/esm/discord/in-memory-module-availability.js",
 			"default": "./dist/discord/in-memory-module-availability.js"
 		},
 		"./discord/settings/module-unavailable-view": {
-			"types": "./dist/discord/settings/module-unavailable-view.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/settings/module-unavailable-view.d.ts",
+				"default": "./dist/discord/settings/module-unavailable-view.d.ts"
+			},
+			"import": "./dist/esm/discord/settings/module-unavailable-view.js",
 			"default": "./dist/discord/settings/module-unavailable-view.js"
 		},
 		"./discord/settings/module-disabled-view": {
-			"types": "./dist/discord/settings/module-disabled-view.d.ts",
+			"types": {
+				"import": "./dist/esm/discord/settings/module-disabled-view.d.ts",
+				"default": "./dist/discord/settings/module-disabled-view.d.ts"
+			},
+			"import": "./dist/esm/discord/settings/module-disabled-view.js",
 			"default": "./dist/discord/settings/module-disabled-view.js"
 		}
 	},
@@ -585,11 +1133,12 @@
 		"src"
 	],
 	"scripts": {
-		"build": "tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json",
+		"build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json && tsc -p tsconfig.esm.json && tsc-alias -p tsconfig.esm.json && node scripts/build-esm-entries.mjs",
 		"typecheck": "tsc -p tsconfig.json",
 		"test": "vitest run",
 		"test:watch": "vitest",
-		"prepublishOnly": "npm run build"
+		"prepublishOnly": "npm run build",
+		"check:package": "pnpm run build && node scripts/check-package.mjs"
 	},
 	"dependencies": {
 		"node-cron": "4.6.0",

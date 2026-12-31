@@ -23,6 +23,5 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm knip
       - run: pnpm test
-      # Last: it is what publication ships, so a build failure must not be
-      # something the earlier steps let through.
-      - run: pnpm build
+      # Build and test the tarball consumers will install.
+      - run: pnpm check:package

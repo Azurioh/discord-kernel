@@ -9,6 +9,7 @@
 	},
 	"scripts": {
 		"build": "pnpm -r --if-present build",
+		"check:package": "pnpm --filter @azurioh/discord-kernel check:package",
 		"typecheck": "pnpm -r --if-present typecheck",
 		"lint": "biome ci --error-on-warnings",
 		"format": "biome check --write",
